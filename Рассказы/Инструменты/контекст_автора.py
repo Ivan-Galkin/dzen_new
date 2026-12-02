@@ -11,6 +11,9 @@
   python3 Инструменты/контекст_автора.py образец <форма>    # путь к последнему рассказу этой формы
   python3 Инструменты/контекст_автора.py добавить <файл> "<начало заголовка>|КОНЕЦ" < строки.txt
   python3 Инструменты/контекст_автора.py заменить <файл> < замена.txt   # в файле: старая строка, строка ===, новая
+  python3 Инструменты/контекст_автора.py указатель [N]      # с 02.12.2026: сжатый архив для сверки повторов (N: первый номер замысла)
+  python3 Инструменты/контекст_автора.py строки N1 N2 ...    # полные строки архива, картины, вещи и «не повторять» по номерам
+  python3 Инструменты/контекст_автора.py партия [N]          # правила для составителя партии: стоп-лист, ротация, опоры, коды, образец
 """
 import re
 import sys
@@ -303,6 +306,142 @@ def cmd_replace(fname):
     print(f"Заменено в {fname}: {old.splitlines()[0][:80]} → {new.splitlines()[0][:80]}")
 
 
+WINDOW = 50  # окно ядра, картин, вещей и списка «не повторять» (с 02.12.2026; «Навсегда» без срока)
+
+
+def cut(text, n):
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) <= n:
+        return text
+    return text[:n].rsplit(" ", 1)[0] + "…"
+
+
+def table_rows(text):
+    """Строки таблицы с номером в первой колонке: [(номер, [колонки])]."""
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"^\|\s*(\d+)\s*\|", line)
+        if m:
+            out.append((int(m.group(1)), [c.strip() for c in line.strip().strip("|").split("|")]))
+    return out
+
+
+def archive():
+    text = read(CHANNEL / "Сюжеты_рассказов.md")
+    main, rest = text.split("\n## ", 1)
+    rows = table_rows(main)
+    if not rows or any(len(c) != 7 for _, c in rows):
+        raise SystemExit("Неожиданный формат таблицы Сюжеты_рассказов.md: читать файл вручную.")
+    items = [l for l in section(text, "Что уже было").splitlines() if l.startswith("- ")]
+    return rows, items
+
+
+def item_numbers(item):
+    nums = set()
+    for g in re.findall(r"\(([\d ,–-]+)\)", item):
+        nums |= {int(x) for x in re.findall(r"\d+", g)}
+    return nums
+
+
+def pictures():
+    text = read(CHANNEL / "Картины-и-ходы.md")
+    return (table_rows(section(text, "1. Яркие картины")), table_rows(section(text, "2. Вещи-ружья")),
+            section(text, "3. Частые ходы"))
+
+
+def next_number(arg):
+    return int(arg) if arg else max(n for n, _ in registry()) + 1
+
+
+def cmd_index(arg):
+    n = next_number(arg)
+    lo = n - WINDOW
+    rows, items = archive()
+    pics, things, moves = pictures()
+    print(f"Указатель архива «Своих» для замысла с номера {n}. Окно {WINDOW}: номера {max(lo, 1)}–{n - 1}.")
+    print("Правила: ядро (кто вредит, чем, что отнимает) не ближе 50; завязка, поворот, ружьё: повтор, если с одним из 30 последних "
+          "совпали два из трёх, или с любым рассказом архива все три; один общий элемент или тот же тип обидчика не повтор. "
+          "Приёмы «не повторять», картины и вещи: только внутри окна, кроме пометки «Навсегда». "
+          "Близкий номер проверить полной строкой: `контекст_автора.py строки N`.")
+    print(f"\n## Архив сюжетов ({len(rows)} строк; в окне коротко, старше окна ещё короче)")
+    print("№ | название | рубрика | завязка (ядро) | поворот и развязка | ружьё")
+    for num, c in rows:
+        if num >= lo:
+            print(f"{c[0]} | {c[1]} | {c[2]} | {cut(c[4], 210)} | {cut(c[5], 110)} | {cut(c[6], 60)}")
+        else:
+            print(f"{c[0]} | {c[1]} | {c[2]} | {cut(c[4], 90)} | {cut(c[5], 50)} | {cut(c[6], 35)}")
+    active = [i for i in items if "Навсегда" in i or any(x >= lo for x in item_numbers(i))]
+    print(f"\n## Не повторять: действуют {len(active)} из {len(items)} (в окне или «Навсегда»)")
+    for i in active:
+        print(cut(i, 180))
+    print(f"\n## Картины номеров {max(lo, 1)}–{n - 1} (не брать)")
+    for num, c in pics:
+        if num >= lo:
+            print(f"{c[0]} | {cut(c[1], 100)}")
+    print(f"\n## Вещи-ружья номеров {max(lo, 1)}–{n - 1} (не брать)")
+    for num, c in things:
+        if num >= lo:
+            print(f"{c[0]} | {cut(c[1], 70)}")
+    print("\n" + moves)
+
+
+def cmd_lines(nums):
+    want = {int(x) for x in nums}
+    rows, items = archive()
+    pics, things, _ = pictures()
+    for num, c in rows:
+        if num in want:
+            print(f"\n[{c[0]}] {c[1]} | {c[2]} | {c[3]}\nЗавязка: {c[4]}\nПоворот и развязка: {c[5]}\nРужьё: {c[6]}")
+            for pn, pc in pics:
+                if pn == num:
+                    print(f"Картина: {pc[1]}")
+            for tn, tc in things:
+                if tn == num:
+                    print(f"Вещь: {tc[1]}")
+            for i in items:
+                if num in item_numbers(i):
+                    print(f"Не повторять: {i[2:]}")
+    missing = want - {num for num, _ in rows}
+    if missing:
+        print("\nНет в архиве: " + ", ".join(map(str, sorted(missing))))
+
+
+def cmd_batch(arg):
+    n = next_number(arg)
+    print(f"Партия с номера {n}: 15 тем, номера {n}–{n + 14} (счёт «Основы и разведки» на 15).")
+    instr = read(CHANNEL / "ИНСТРУКЦИЯ.md")
+    print("\n" + section(instr, "Завязка: стоп-лист"))
+    struct = read(CHANNEL / "СТРУКТУРА.md")
+    for h in ("Пять опор", "Двигатели сюжета", "Мир канала", "Сериальность", "Не каждый раз молва",
+              "Разнообразие сюжетов", "Дальние края"):
+        print("\n" + section(struct, h))
+    systems = read(CHANNEL / "Системы_рассказов.md")
+    lines, secs = sections(systems)
+    print("\n## Системы (коды; карточку открыть, только если нужно: `контекст_автора.py система <код>`)")
+    start = next(s[2] for s in secs if s[1].startswith("Восемь систем"))
+    stop = next(s[2] for s in secs if s[1].startswith("Шесть типов"))
+    for lvl, title, i, j in secs:
+        if lvl == 3 and start < i < stop:
+            print("- " + title)
+    print("\n" + section(systems, "Шесть типов развязки"))
+    print("\n" + section(read(CHANNEL / "Формы_рассказов.md"), "Формы и коды"))
+    print("\n" + section(read(CHANNEL / "Летопись-Ключей.md"), "Кандидаты на продолжение"))
+    print()
+    cmd_rotation()
+    files = sorted(CHANNEL.glob("Темы_партия-*.md"), key=lambda p: int(re.search(r"(\d+)", p.stem).group()))
+    if files:
+        text = read(files[-1])
+        lines, secs = sections(text)
+        cards = [s for s in secs if s[0] == 3]
+        end = cards[1][2] if len(cards) > 1 else len(lines)
+        print(f"\n## Образец формата: шапка и первая карточка {files[-1].name}")
+        print("\n".join(lines[:end]).rstrip())
+    name, free = topics()
+    print(f"\nСвободных тем в {name}: {len(free)}")
+    for t in free:
+        print(t)
+
+
 def main():
     a = sys.argv[1:]
     if not a:
@@ -327,6 +466,12 @@ def main():
         cmd_add(a[1], a[2])
     elif cmd in ("заменить", "replace") and len(a) == 2:
         cmd_replace(a[1])
+    elif cmd in ("указатель", "index"):
+        cmd_index(a[1] if len(a) > 1 else None)
+    elif cmd in ("строки", "lines") and len(a) > 1:
+        cmd_lines(a[1:])
+    elif cmd in ("партия", "batch"):
+        cmd_batch(a[1] if len(a) > 1 else None)
     else:
         print(__doc__)
         sys.exit(1)
