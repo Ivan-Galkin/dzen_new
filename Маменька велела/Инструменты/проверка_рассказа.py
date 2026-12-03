@@ -355,6 +355,11 @@ def _ttitle(fn):
 _title = open(path, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip()
 _me = os.path.abspath(path)
 _mynum = _num(path)
+# ТЕСТ-17 длинные заголовки (с 04.12.2026, решение владельца 03.12, бриф ТЕСТ-17_Длинные-заголовки_2026-12-03.md):
+# с рассказа TEST17_FROM чётный номер получает длинный заголовок 12–15 слов, нечётный обычный по Карте заголовков.
+TEST17_FROM = 149
+_long = bool(_mynum) and _mynum[0] >= TEST17_FROM and _mynum[0] % 2 == 0
+def _t17w(s): return len(re.findall(r'[А-Яа-яЁё-]+', re.sub(r'\.\s*Глава\s*\d+\s*$', '', s)))
 _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _dups = []
 for _f in glob.glob(os.path.join(_root, '*', 'Рассказ-*_ГОТОВО-К-ВСТАВКЕ.md')):
@@ -403,14 +408,29 @@ if _mynum:
     _mine = _tstems(_title)
     _hit = []
     for _j, _p in enumerate(_prev[-6:]):
+        if not _long and _t17w(_p) >= 10: continue  # ТЕСТ-17: слова длинных заголовков обычным не мешают
         _near = _j >= len(_prev[-6:]) - 2
         _same = sorted(_mine[k] for k in set(_mine) & set(_tstems(_p)) if _near or k not in _TFREE)
         if _same: _hit.append(f'«{", ".join(_same)}» было в «{_p}»')
-    check(not _hit, 'Слово заголовка в шести прошлых', 'нет' if not _hit else '; '.join(_hit), 'главное слово не чаще одного заголовка из семи')
+    if _long and _hit:
+        print('ПРОВЕРИТЬ Слово заголовка в шести прошлых (ТЕСТ-17, длинный): ' + '; '.join(_hit) + ' (норма: не начинать с той же роли и того же действия, что прошлый длинный)')
+    else:
+        check(not _hit, 'Слово заголовка в шести прошлых', 'нет' if not _hit else '; '.join(_hit), 'главное слово не чаще одного заголовка из семи')
     _bad = _tname(_title) and any(_tname(x) for x in _prev[-7:])
     check(not _bad, '«Имя. Суть»', 'повтор' if _bad else ('есть' if _tname(_title) else 'нет'), 'не чаще одного заголовка из восьми')
     _bad = _tdef(_title) and any(_tdef(x) for x in _prev[-14:])
     check(not _bad, 'Увечье в заголовке', 'повтор' if _bad else ('есть' if _tdef(_title) else 'нет'), 'не чаще одного заголовка из пятнадцати')
+
+# ТЕСТ-17: длинный заголовок у чётного номера (с 04.12.2026)
+if _mynum and _mynum[0] >= TEST17_FROM:
+    if _long:
+        print('OK        ТЕСТ-17: чётный номер, заголовок ДЛИННЫЙ (12–15 слов, одно предложение из двух частей)')
+        check(12 <= _t17w(_title) <= 15, 'Слов в заголовке', _t17w(_title), '12–15 (ТЕСТ-17, длинный)')
+        check(not re.search(r'[«»"“”„:?!0-9]', re.sub(r'\.\s*Глава\s*\d+\s*$', '', _title)), 'Знаки в длинном заголовке', _title, 'без кавычек, двоеточия, вопроса, восклицания и цифр (ТЕСТ-17)')
+        if not re.search(r',\s+(а|но|и|пока|когда)\s', _title):
+            print('ПРОВЕРИТЬ ТЕСТ-17: в длинном заголовке не видно второй части (после «, а» или «, но»): кто из своих что сделал, и что сделала героиня')
+    else:
+        print('OK        ТЕСТ-17: нечётный номер, заголовок обычный (по Карте заголовков)')
 
 # Числа (с 06.11.2026, Логика_повествования.md, Л20): модуль проверка_чисел.py рядом с этим скриптом
 _chisla = []
