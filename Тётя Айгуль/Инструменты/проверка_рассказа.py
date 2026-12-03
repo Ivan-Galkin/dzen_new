@@ -384,6 +384,19 @@ def _ttitle(fn):
 _title = open(path, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip()
 _me = os.path.abspath(path)
 _mynum = _num(path)
+# ТЕСТ-18 (с 04.12.2026): с рассказа TEST18_FROM рассказы (не рецепты) по очереди: первый заголовок ДГ (по Дзен.Гуру), второй обычный и так далее.
+# Очередь считается по рассказам папки и ВЫКЛАДКА.md (рецепты не в счёт).
+TEST18_FROM = 63
+_dg = None
+if _mynum and _mynum[0] >= TEST18_FROM:
+    _t18prev = {_num(_f)[0] for _f in _stories(os.path.dirname(_me)) if _num(_f) and TEST18_FROM <= _num(_f)[0] < _mynum[0]}
+    _t18vyk = os.path.join(os.path.dirname(_me), 'ВЫКЛАДКА.md')
+    if os.path.exists(_t18vyk):
+        for _l in open(_t18vyk, encoding='utf-8-sig'):
+            _c = [x.strip() for x in _l.strip().strip('|').split('|')]
+            if _l.startswith('|') and len(_c) >= 2 and _c[0].isdigit() and _c[1].casefold() == 'рассказ' and TEST18_FROM <= int(_c[0]) < _mynum[0]:
+                _t18prev.add(int(_c[0]))
+    _dg = len(_t18prev) % 2 == 0
 _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _dups = []
 _all_stories = glob.glob(os.path.join(_root, '*', 'Рассказ-*_ГОТОВО-К-ВСТАВКЕ.md'))
@@ -483,6 +496,19 @@ _sshort = [p for p in _sp[:-1] if p < 3000] + ([_sp[-1]] if len(_sp) > 1 and _sp
 check(not _sshort, 'Кусок между разделителями', 'от 3 000 знаков' if not _sshort else f'короткие: {_sshort}', 'от 3 000 знаков, последний кусок «через годы» от 800')
 if _stot < 12000 and _sk == 1 and _sp[-1] > 3500:
     print('ПРОВЕРИТЬ Разделитель в коротком рассказе: допустим только перед финалом «через годы»')
+
+# ТЕСТ-18 заголовки по Дзен.Гуру (с 04.12.2026, решение владельца 03.12, бриф ТЕСТ-18_Заголовки-ДзенГуру_2026-12-03.md)
+if _dg is not None:
+    if _dg:
+        _t18 = re.sub(r'\.\s*Глава\s*\d+\s*$', '', _title)
+        print('OK        ТЕСТ-18: этот рассказ с заголовком ДГ (по Дзен.Гуру); в таблицу «Тип заголовка» писать «ДГ»')
+        check(50 <= len(_t18) <= 85, 'Знаков в заголовке ДГ', len(_t18), '50–85 (ТЕСТ-18)')
+        check(bool(re.search(r'\d', _t18)), 'Цифра в заголовке ДГ', 'есть' if re.search(r'\d', _t18) else 'нет', 'сумма, срок или годы цифрами, из рассказа (ТЕСТ-18)')
+        _cl = re.findall(r'шок|вы не поверите|ужас|сенсаци|тайна раскрыта|все в шоке', _t18.lower())
+        check(not _cl, 'Клише в заголовке ДГ', 'нет' if not _cl else ', '.join(_cl), 'без «шок», «вы не поверите», «ужас» (ТЕСТ-18)')
+        print('ПРОВЕРИТЬ ТЕСТ-18: в заголовке есть ставка (что теряет), деталь-доказательство (документ, предмет), результат или обещание результата; всё это есть в рассказе; начало не как у прошлого заголовка ДГ')
+    else:
+        print('OK        ТЕСТ-18: этот рассказ с обычным заголовком по Карте заголовков')
 
 # Роль в заголовке (с 07.11.2026, Л10): «Падчерица пасечника» значит, что пасечник ей отчим. Повод: «Маменька», 81; «Свои», 66
 _role = re.search(r'(?<![а-яё])(падчериц[аеуы]|пасын(?:ок|ка|ку)|мачех[аеиу]|отчим[ауе]?)\s+([а-яё]+)', _title.lower())
