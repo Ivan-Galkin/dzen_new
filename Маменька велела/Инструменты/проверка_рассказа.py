@@ -71,7 +71,13 @@ _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', tex
 n = len(text)
 lo, hi = (8500, 12000) if chapter else (P['lo'], P['hi'])
 pl, ph = (55, 80) if chapter else P['paras']
-check(lo <= n <= hi, 'Знаков', n, f'{lo}–{hi}')
+# Нижняя граница объёма мягкая (с 08.12.2026, решение владельца): до 20% короче нормы можно, если история рассказана; воду не добирать
+_lo_hard = int(lo * 0.8)
+check(_lo_hard <= n <= hi, 'Знаков', n, f'{lo}–{hi}; от {_lo_hard} можно, если история рассказана (с 08.12.2026)')
+if _lo_hard <= n < lo:
+    print(f'ПРОВЕРИТЬ Объём {n} ниже ориентира {lo}: воду не добирать (описания, пересказ, повтор чувств); дописывать, только если есть новый шаг конфликта, сценой с репликами')
+if n < lo:
+    pl = int(pl * n / lo)
 check(pl <= len(paras) <= ph, 'Абзацев', len(paras), f'{pl}–{ph}')
 dia = [p for p in paras if p.startswith('—')]
 share = len(dia) / len(paras) if paras else 0

@@ -79,7 +79,20 @@ _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', tex
 n = len(text)
 lo, hi = (12000, 16000) if chapter else (P['lo'], P['hi'])
 pl, ph = (80, 140) if chapter else P['paras']
-check(lo <= n <= hi, 'Знаков', n, f'{lo}–{hi}')
+# ТЕСТ-19 «короче» (с 08.12.2026, решение владельца, бриф ТЕСТ-19_Короче_2026-12-08.md): рассказы 86–95 по 12 000–15 000 знаков
+TEST19_FROM, TEST19_TO = 86, 95
+_m19 = re.search(r'Рассказ-0*(\d+)', path.replace('\\', '/').rsplit('/', 1)[-1])
+_t19 = bool(not chapter and _m19 and TEST19_FROM <= int(_m19.group(1)) <= TEST19_TO)
+if _t19:
+    lo, hi, pl, ph = 12000, 15000, 75, 145
+    print('OK        ТЕСТ-19: рассказ теста «короче», норма 12 000–15 000 знаков; в таблице в «Формат» дописать «ТЕСТ-19»')
+# Нижняя граница объёма мягкая (с 08.12.2026, решение владельца): до 20% короче нормы можно, если история рассказана; воду не добирать
+_lo_hard = 11000 if _t19 else int(lo * 0.8)
+check(_lo_hard <= n <= hi, 'Знаков', n, f'{lo}–{hi}; от {_lo_hard} можно, если история рассказана (с 08.12.2026)')
+if _lo_hard <= n < lo:
+    print(f'ПРОВЕРИТЬ Объём {n} ниже ориентира {lo}: воду не добирать (описания, пересказ, повтор чувств); дописывать, только если есть новый шаг конфликта, сценой с репликами')
+if n < lo:
+    pl = int(pl * n / lo)
 check(pl <= len(paras) <= ph, 'Абзацев', len(paras), f'{pl}–{ph}')
 dia = [p for p in paras if p.startswith('—')]
 share = len(dia) / len(paras) if paras else 0
@@ -372,8 +385,8 @@ _title = open(path, encoding='utf-8').readline().replace('**', '').strip().lstri
 _me = os.path.abspath(path)
 _mynum = _num(path)
 # ТЕСТ-18 (с 04.12.2026): с рассказа TEST18_FROM нечётный номер получает заголовок ДГ (по Дзен.Гуру), чётный обычный.
-TEST18_FROM = 79
-_dg = (_mynum[0] % 2 == 1) if (_mynum and _mynum[0] >= TEST18_FROM) else None
+TEST18_FROM, TEST18_TO = 79, 85  # остановлен 08.12.2026 (решение владельца), дальше ТЕСТ-19
+_dg = (_mynum[0] % 2 == 1) if (_mynum and TEST18_FROM <= _mynum[0] <= TEST18_TO) else None
 _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _dups = []
 for _f in glob.glob(os.path.join(_root, '*', 'Рассказ-*_ГОТОВО-К-ВСТАВКЕ.md')):

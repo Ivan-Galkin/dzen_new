@@ -80,7 +80,28 @@ _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', tex
 n = len(text)
 lo, hi = (12000, 16000) if chapter else (P['lo'], P['hi'])
 pl, ph = (80, 140) if chapter else P['paras']
-check(lo <= n <= hi, 'Знаков', n, f'{lo}–{hi}')
+# ТЕСТ-19 «короче» (с 08.12.2026, решение владельца, бриф ТЕСТ-19_Короче_2026-12-08.md): десять рассказов с номера 68 по 12 000–15 000 знаков
+TEST19_FROM, TEST19_N = 68, 10
+import os as _os19, glob as _glob19
+_m19 = re.search(r'Рассказ-0*(\d+)', _os19.path.basename(path))
+_t19 = False
+if not chapter and _m19 and int(_m19.group(1)) >= TEST19_FROM:
+    _prev19 = set()
+    for _f19 in _glob19.glob(_os19.path.join(_os19.path.dirname(_os19.path.abspath(path)), 'Рассказ-*.md')):
+        _n19 = re.search(r'Рассказ-0*(\d+)', _os19.path.basename(_f19))
+        if _n19 and TEST19_FROM <= int(_n19.group(1)) < int(_m19.group(1)):
+            _prev19.add(int(_n19.group(1)))
+    _t19 = len(_prev19) < TEST19_N
+if _t19:
+    lo, hi, pl, ph = 12000, 15000, 75, 150
+    print(f'OK        ТЕСТ-19: рассказ теста «короче» ({len(_prev19) + 1} из {TEST19_N}), норма 12 000–15 000 знаков; в таблице в «Формат» дописать «ТЕСТ-19»')
+# Нижняя граница объёма мягкая (с 08.12.2026, решение владельца): до 20% короче нормы можно, если история рассказана; воду не добирать
+_lo_hard = 11000 if _t19 else int(lo * 0.8)
+check(_lo_hard <= n <= hi, 'Знаков', n, f'{lo}–{hi}; от {_lo_hard} можно, если история рассказана (с 08.12.2026)')
+if _lo_hard <= n < lo:
+    print(f'ПРОВЕРИТЬ Объём {n} ниже ориентира {lo}: воду не добирать (описания, пересказ, повтор чувств); дописывать, только если есть новый шаг конфликта, сценой с репликами')
+if n < lo:
+    pl = int(pl * n / lo)
 check(pl <= len(paras) <= ph, 'Абзацев', len(paras), f'{pl}–{ph}')
 dia = [p for p in paras if p.startswith('—')]
 share = len(dia) / len(paras) if paras else 0
@@ -386,9 +407,9 @@ _me = os.path.abspath(path)
 _mynum = _num(path)
 # ТЕСТ-18 (с 04.12.2026): с рассказа TEST18_FROM рассказы (не рецепты) по очереди: первый заголовок ДГ (по Дзен.Гуру), второй обычный и так далее.
 # Очередь считается по рассказам папки и ВЫКЛАДКА.md (рецепты не в счёт).
-TEST18_FROM = 63
+TEST18_FROM, TEST18_TO = 63, 67  # остановлен 08.12.2026 (решение владельца), дальше ТЕСТ-19
 _dg = None
-if _mynum and _mynum[0] >= TEST18_FROM:
+if _mynum and TEST18_FROM <= _mynum[0] <= TEST18_TO:
     _t18prev = {_num(_f)[0] for _f in _stories(os.path.dirname(_me)) if _num(_f) and TEST18_FROM <= _num(_f)[0] < _mynum[0]}
     _t18vyk = os.path.join(os.path.dirname(_me), 'ВЫКЛАДКА.md')
     if os.path.exists(_t18vyk):

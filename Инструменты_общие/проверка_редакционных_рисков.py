@@ -128,6 +128,29 @@ def apply(check, title, body):
     check(not stamp, 'Штамп ожидания', len(stamp), '0')
     if stamp:
         _locations(_STAMP, body, 'ИСПРАВИТЬ штамп')
+    # Абзацы-кирпичи (с 08.12.2026, решение владельца): на экране телефона длинный абзац и ряд длинных читаются стеной
+    _pp = [l.strip() for l in body.splitlines() if l.strip()]
+    _big = [(i, len(p)) for i, p in enumerate(_pp, 1) if len(p) > 450]
+    _runs, _r = [], []
+    for i, p in enumerate(_pp, 1):
+        if len(p) >= 250:
+            _r.append(i)
+        else:
+            if len(_r) > 3:
+                _runs.append(_r)
+            _r = []
+    if len(_r) > 3:
+        _runs.append(_r)
+    if _big or _runs:
+        print(f'ПРОВЕРИТЬ Абзацы-кирпичи: длиннее 450 знаков {len(_big)}, рядов больше трёх абзацев от 250 знаков {len(_runs)} '
+              f'(норма 0 и 0: длинный абзац разбить по смыслу; в ряд длинных вставить короткую фразу или реплику)')
+        for i, L in _big:
+            print(f'  абзац {i}: {L} знаков | {_pp[i - 1][:90]}')
+        for r in _runs:
+            print(f'  абзацы {r[0]}–{r[-1]}: {len(r)} подряд от 250 знаков')
+        manual.append('абзацы-кирпичи: разбить')
+    else:
+        print('OK        Абзацы: не длиннее 450 знаков, длинных подряд не больше трёх')
     _ru = [l for l in body.splitlines() if l.strip() and not re.search(r'[A-Za-z]{4}', l)]
     _auth = ' '.join(l for l in _ru if not l.lstrip().startswith('—'))
     _sl = [len(s.split()) for s in re.split(r'(?<=[.!?…])\s+', _auth) if s.split()]
