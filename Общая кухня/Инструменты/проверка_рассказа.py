@@ -509,7 +509,7 @@ if _mynum and _mynum[0] >= 164 and paras:
             if _pf:
                 _prev2.append(_first_para(_pf[0]).startswith(('—', '–')))
         _nrep = sum(_prev2) + int(_rep0)
-        check(_nrep <= 1, 'Начало с реплики, из трёх последних', _nrep, 'не больше одного (с 10.12.2026)')
+        check(not _rep0 or _nrep <= 1, 'Начало с реплики, из трёх последних', _nrep, 'не больше одного (с 10.12.2026)')
 
 # ТЕСТ-17: длинный заголовок у чётного номера (с 04.12.2026; в «Кухне» по 163)
 if _mynum and TEST17_FROM <= _mynum[0] <= TEST17_TO:

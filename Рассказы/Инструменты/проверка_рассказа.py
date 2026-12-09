@@ -67,6 +67,10 @@ from pathlib import Path as _RiskPath
 sys.path.insert(0, str(_RiskPath(__file__).resolve().parents[2] / 'Инструменты_общие'))
 from проверка_редакционных_рисков import apply as _apply_editorial_risks, cover_and_call as _cover_and_call
 _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', text)
+# Начало с реплики не чаще одного рассказа из трёх (с 10.12.2026, решение владельца; с рассказа 173)
+from начало_рассказа import проверить as _nachalo
+if not chapter:
+    _nachalo(check, path, paras[0] if paras else '', 173)
 
 n = len(text)
 lo, hi = (8500, 12000) if chapter else (P['lo'], P['hi'])
