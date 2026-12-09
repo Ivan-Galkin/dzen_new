@@ -183,6 +183,31 @@ def apply(check, title, body):
                 print(f'  абзац {i}: {", ".join(nums)} | {p[:150]}')
     return manual
 
+# Обложка и строка призыва (с 09.12.2026, решение владельца): обложка с людьми и конфликтом, призыв жирным
+_COVER_EMPTY = re.compile(r'\b(?:nobody|no one|no people|without people|deserted|unpeopled)\b', re.I)
+_COVER_PERSON = re.compile(r'\b(?:wom[ae]n|m[ae]n|girls?|boys?|lady|ladies|mother|mother-in-law|wife|husband|daughter|son|sisters?|brothers?|neighbou?rs?|bride|groom|widow|peasants?|maids?|servants?|nanny|governess|landowner|master|mistress|officer|soldier|clerk|merchant|people|crowd|family|children|child|she|her|he|his|they)\b', re.I)
+
+def cover_and_call(check, text):
+    """Первый промт в ``` считается обложкой. Возвращает ручные предупреждения."""
+    manual = []
+    parts = text.split('```')
+    if len(parts) >= 3:
+        cover = parts[1].strip()
+        empty = _COVER_EMPTY.findall(cover)
+        check(not empty, 'Обложка без людей', ', '.join(empty) or 'нет', 'на обложке героиня и беда: люди, лицо, конфликт; кадр без людей только внутри статьи')
+        m = _COVER_PERSON.search(cover)
+        pos = m.start() if m else -1
+        if pos < 0 or pos > 250:
+            print(f'ПРОВЕРИТЬ Обложка: {"людей в промте нет" if pos < 0 else "люди только с " + str(pos) + "-го знака"}; промт начинать с героини, обидчика и действия, место потом (генератор рисует то, что в начале)')
+            manual.append('обложка: сначала люди и действие')
+        else:
+            print(f'OK Обложка: люди с {pos}-го знака промта')
+    calls = [l.strip() for l in text.split('\n') if 'Спасибо, что дочитали' in l]
+    if calls:
+        ok = all(l.startswith('**') and l.endswith('**') for l in calls)
+        check(ok, 'Призыв жирным', 'да' if ok else 'нет', '**Спасибо, что дочитали…** целиком в двойных звёздочках (с 09.12.2026)')
+    return manual
+
 if __name__ == '__main__':
     assert _HARD.search('покойницкой') and _HARD.search('умерла')
     assert _HARD.search('смертельную') and _HARD.search('похорон')
@@ -203,4 +228,11 @@ if __name__ == '__main__':
     assert _INSULT.search('— Дура ты, Нинка!') and _INSULT.search('дураком') and not _INSULT.search('процедурный кабинет, дурман')
     assert not _INSULT.search('лимитчица') and _INSULT_CTX.search('Скотину в хлев')
     assert _EUPH.search('Весной её не стало.') and _EUPH.search('ушла из жизни') and not _EUPH.search('Без мужа она осталась в войну.')
+    _r = []
+    _chk = lambda ok, name, val, norm: _r.append((name, ok))
+    cover_and_call(_chk, '```\nA narrow staircase landing, fishing rods by the door, nobody on the landing\n```\nСпасибо, что дочитали.')
+    assert _r == [('Обложка без людей', False), ('Призыв жирным', False)]
+    _r.clear()
+    cover_and_call(_chk, '```\nA young woman in a cotton dress faces her mother-in-law at the table\n```\n**Спасибо, что дочитали.**')
+    assert _r == [('Обложка без людей', True), ('Призыв жирным', True)]
     print('Самопроверка редакционных рисков: OK')

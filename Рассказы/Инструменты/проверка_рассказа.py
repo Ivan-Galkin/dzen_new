@@ -65,7 +65,7 @@ check(_bare == 0, 'Разделитель частей', 'записан как 
 # Общие редакционные риски (24.11.2026); модуль обязателен.
 from pathlib import Path as _RiskPath
 sys.path.insert(0, str(_RiskPath(__file__).resolve().parents[2] / 'Инструменты_общие'))
-from проверка_редакционных_рисков import apply as _apply_editorial_risks
+from проверка_редакционных_рисков import apply as _apply_editorial_risks, cover_and_call as _cover_and_call
 _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', text)
 
 n = len(text)
@@ -150,6 +150,13 @@ else:
     need.append(_new_call if _old_call not in t else _old_call)
 miss = [x[:40] for x in need if x not in t]
 check(not miss, 'Обязательные строки', 'все на месте' if not miss else miss, 'подписи к картинкам; строка призыва, а в главе 1 строка «Продолжение истории ниже»')
+_cover_and_call(check, t)
+# ТЕСТ-20 «Вернувшиеся герои» (с 09.12.2026): герой из прошлого рассказа и ссылка на его рассказ после строки призыва
+_m20 = re.search(r'Рассказ-(\d+)', path.replace('\\', '/').split('/')[-1])
+if _m20 and int(_m20.group(1)) in (172, 175, 178, 181, 184, 187):
+    _tail20 = t.split('Спасибо, что дочитали', 1)[1] if 'Спасибо, что дочитали' in t else ''
+    print('ТЕСТ-20: герой из прошлого рассказа, без пересказа; карточка в Летопись-Ключей.md; в «Формат» «ТЕСТ-20 герой NN»; строка замера цены в отчёте')
+    check('**[ССЫЛКА' in _tail20, 'ТЕСТ-20: ссылка внизу', 'есть' if '**[ССЫЛКА' in _tail20 else 'нет', 'после строки призыва фраза и блок **[ССЫЛКА — …]** на прошлый рассказ героя')
 # С 27.11.2026 (решение владельца) две картинки: обложка и одна иллюстрация, с рассказа 140; в старых рассказах три.
 _mprompt = re.search(r'Рассказ-(\d+)', path.replace('\\', '/').split('/')[-1])
 _need_prompts = 2 if (_mprompt and int(_mprompt.group(1)) >= 140) else 3

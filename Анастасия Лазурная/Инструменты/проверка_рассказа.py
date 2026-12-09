@@ -73,7 +73,7 @@ def check(ok, label, value, norm):
 # Общие редакционные риски (24.11.2026); модуль обязателен.
 from pathlib import Path as _RiskPath
 sys.path.insert(0, str(_RiskPath(__file__).resolve().parents[2] / 'Инструменты_общие'))
-from проверка_редакционных_рисков import apply as _apply_editorial_risks
+from проверка_редакционных_рисков import apply as _apply_editorial_risks, cover_and_call as _cover_and_call
 _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', text)
 
 n = len(text)
@@ -173,6 +173,7 @@ else:
 plain = t.replace('**', '')
 miss = [x[:40] for x in need if x not in plain]
 check(not miss, 'Обязательные строки', 'все на месте' if not miss else miss, 'подписи к картинкам; строка призыва, а в главе 1 строка «Продолжение истории ниже»')
+_cover_and_call(check, t)
 check(t.count('```') == 2, 'Промтов к картинкам', t.count('```') // 2, '1: только обложка (решение владельца 06.11.2026)')
 
 

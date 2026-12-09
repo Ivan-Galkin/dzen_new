@@ -65,7 +65,7 @@ check(_bare == 0, 'Разделитель частей', 'записан как 
 # Общие редакционные риски (24.11.2026); модуль обязателен.
 from pathlib import Path as _RiskPath
 sys.path.insert(0, str(_RiskPath(__file__).resolve().parents[2] / 'Инструменты_общие'))
-from проверка_редакционных_рисков import apply as _apply_editorial_risks
+from проверка_редакционных_рисков import apply as _apply_editorial_risks, cover_and_call as _cover_and_call
 _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', text)
 
 n = len(text)
@@ -153,7 +153,11 @@ else:
 plain = t.replace('**', '')
 miss = [x[:40] for x in need if x not in plain]
 check(not miss, 'Обязательные строки', 'все на месте' if not miss else miss, 'подписи к картинкам; строка призыва, а в главе 1 строка «Продолжение истории ниже»')
-check(t.count('```') == 6, 'Промтов к картинкам', t.count('```') // 2, '3')
+_cover_and_call(check, t)
+# С 09.12.2026 (решение владельца) две картинки: обложка и одна иллюстрация, с рассказа 90; в старых рассказах три.
+_mprompt = re.search(r'Рассказ-(\d+)', path.replace('\\', '/').split('/')[-1])
+_need_prompts = 2 if (_mprompt and int(_mprompt.group(1)) >= 90) else 3
+check(t.count('```') == _need_prompts * 2, 'Промтов к картинкам', t.count('```') // 2, str(_need_prompts))
 
 
 # Против шаблона (с 26.10.2026): строка ЭПИЛОГ (с 31.10.2026 не чаще одного из трёх), зачин «Было это…», финал-реликвия в сравнении с тремя прошлыми рассказами папки
