@@ -11,6 +11,7 @@
 Правила и пороги: Аналитика/Стеллы/README.md.
 """
 import argparse
+import base64
 import collections
 import csv
 import datetime as dt
@@ -88,6 +89,16 @@ def квота_дня(кан, размер_круга):
     if "в_день" in КАНАЛЫ.get(кан, {}):
         return min(КАНАЛЫ[кан]["в_день"], размер_круга)
     return math.ceil(размер_круга / ПОВТОР_ДНЕЙ)
+
+
+def короткая(ссылка):
+    """Ссылка Студии dzen.ru/media/id/<канал>/<id статьи> -> dzen.ru/a/<id в base64url>.
+    Бот Дзен.Гуру принимает только dzen.ru/a/ и dzen.ru/b/ (09.12.2026). Проверено на ЖЖИ: 48 из 48."""
+    hexid = ссылка.rstrip("/").split("/")[-1]
+    try:
+        return "https://dzen.ru/a/" + base64.urlsafe_b64encode(bytes.fromhex(hexid)).decode().rstrip("=")
+    except ValueError:
+        return ссылка
 
 
 def стеллы_вкл(кан, день):
@@ -359,7 +370,7 @@ def main():
                 итог = ""
                 if посл:
                     итог = посл["итог"] + (f" (+{посл['прибавка_показов']})" if посл["прибавка_показов"] not in ("", None) else "")
-                L.append(f"| [{r['заголовок']}]({r['ссылка']}) | {r['вых']:%d.%m} | {r['ctr']:.1f}% | {r['доч']:.0f}% | "
+                L.append(f"| [{r['заголовок']}]({короткая(r['ссылка'])}) | {r['вых']:%d.%m} | {r['ctr']:.1f}% | {r['доч']:.0f}% | "
                          f"{len(ст)} | {посл['дата_стеллы'][8:] + '.' + посл['дата_стеллы'][5:7] if посл else ''} | {итог} | {сег} |")
             L.append("")
         if вн:
@@ -376,7 +387,7 @@ def main():
             for кан in ПОРЯДОК:  # все стеллы дня из журнала, включая записанные прошлым запуском
                 for st in журнал:
                     if st["дата_стеллы"] == сегодня_s and st["канал"] == кан:
-                        fh.write(st["ссылка"] + "\n")
+                        fh.write(короткая(st["ссылка"]) + "\n")
 
     # 8. Вывод для владельца
     всего = sum(len(v) for v in список.values())
@@ -386,7 +397,7 @@ def main():
         вк = круг.get(кан, [])
         print(f"\n{кан}: {len(список.get(кан, []))} (в круге {len(вк)})")
         for r in список.get(кан, []):
-            print(r["ссылка"])
+            print(короткая(r["ссылка"]))
     оценки = collections.Counter(st["итог"] for st in журнал)
     if журнал:
         print("\nЖурнал: " + ", ".join(f"{k} {v}" for k, v in оценки.items()))
