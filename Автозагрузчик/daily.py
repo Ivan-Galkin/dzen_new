@@ -41,6 +41,8 @@ def run_channel(root, state, journal, channel, context, lines):
     counts = Counter()
     items = scan(root, channel)
     old = remember_queue(journal.db, cid, items)
+    if "first_number" in channel:
+        old = {n for n in old if int(n.split("-")[0]) < channel["first_number"]}
     studio = None
     for item in items:
         row = journal.row(cid, item.number)
@@ -58,6 +60,8 @@ def run_channel(root, state, journal, channel, context, lines):
             counts["проверить"] += 1
             continue
         counts["новые"] += 1
+        url = row["draft_url"] if row and status == "pending" else None
+        stage = "чтение файла"
         try:
             article = parse(item.path.read_text(encoding="utf-8-sig"), keep_prompts=True)
             row = journal.observe(cid, item, article, item.path.relative_to(root).as_posix())
@@ -66,12 +70,12 @@ def run_channel(root, state, journal, channel, context, lines):
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text(json.dumps({"title": article.title, "images": article.images},
                                            ensure_ascii=False, indent=2), encoding="utf-8")
+            stage = "открытие редактора"
             if studio is None:
                 studio = Studio(context, channel, state)
-            url = row["draft_url"] if row["status"] == "pending" else None
             if url:
                 if row["digest"] != article.digest:
-                    raise ValueError("Исходник изменился после начала ввода. Проверьте черновик.")
+                    raise DraftContentMismatch("Исходник изменился после начала ввода. Проверьте черновик.")
                 studio.page.goto(url, wait_until="domcontentloaded")
             else:
                 menu = studio.open_menu()
@@ -82,6 +86,7 @@ def run_channel(root, state, journal, channel, context, lines):
                 with journal.db:
                     journal.db.execute("UPDATE publications SET draft_url=? WHERE channel=? AND number=?",
                                        (url, cid, item.number))
+            stage = "ввод и проверка текста"
             finish(journal, studio, cid, item, article, url, bool(row["draft_url"]))
             counts["создано"] += 1
             lines.append(f"Сохранён № {item.number} «{article.title}»: {url}")
@@ -94,10 +99,18 @@ def run_channel(root, state, journal, channel, context, lines):
             lines.append(f"№ {item.number}: {exc}. {url}")
         except Exception as exc:
             counts["ошибки"] += 1
-            lines.append(f"№ {item.number}: {exc}")
+            lines.append(f"№ {item.number} ({item.path.name}), {stage}: {exc} {url or ''}")
             logging.exception("Материал %s/%s", cid, item.number)
-            if channel["source"] == "queue":
+            if stage == "открытие редактора" and not url:
+                lines.append("Проверьте вход в канал и доступ к созданию статьи.")
                 break
+            if stage != "чтение файла":
+                studio = None
+    if cid == "aigul":
+        for item in items[-5:]:
+            row = journal.row(cid, item.number)
+            state_label = row["status"] if row else "без записи"
+            lines.append(f"№ {item.number} {item.path.name} — {state_label}")
     return counts
 
 

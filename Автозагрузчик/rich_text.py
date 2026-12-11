@@ -63,7 +63,7 @@ def write_rich(page, url, article, name, resume):
     current = paragraphs(title)
     if not any(paragraphs(body)):
         if any(current) and (not resume or current != [article.title]):
-            raise ValueError("Редактор содержит другой заголовок")
+            raise DraftContentMismatch("Редактор содержит другой заголовок")
         if not any(current):
             click_field(page, url, 0, name)
             page.keyboard.insert_text(article.title)
@@ -87,7 +87,7 @@ def write_rich(page, url, article, name, resume):
         deadline=time.monotonic()+12
         while not content_matches(body,expected):
             if time.monotonic()>=deadline:
-                raise ValueError("Редактор изменил текст или форматирование. Черновик оставлен на проверку.")
+                raise DraftContentMismatch("Редактор изменил текст или форматирование. Черновик оставлен на проверку.")
             page.wait_for_timeout(200)
     elif not resume or current != [article.title] or not content_matches(body,expected):
         raise DraftContentMismatch("Содержимое черновика требует сверки")
@@ -96,4 +96,4 @@ def write_rich(page, url, article, name, resume):
     page.reload(wait_until="domcontentloaded")
     title,body=editors(page,url,name)
     if paragraphs(title)!=[article.title] or not content_matches(body,expected):
-        raise ValueError("После перезагрузки текст или форматирование изменились")
+        raise DraftContentMismatch("После перезагрузки текст или форматирование изменились")

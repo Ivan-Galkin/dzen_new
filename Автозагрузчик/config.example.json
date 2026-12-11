@@ -63,6 +63,15 @@
       "source": "marketing",
       "profile": "main",
       "studio_url": "https://dzen.ru/profile/editor/digital_ivan"
+    },
+    {
+      "id": "zzi",
+      "folder": "ЖЖИ",
+      "name": "ЖЖИ",
+      "source": "stories",
+      "profile": "main",
+      "studio_url": "https://dzen.ru/profile/editor/zzi_stories",
+      "first_number": 6
     }
   ]
 }

@@ -55,6 +55,8 @@ def diagnose(root, channels, state, journal, revision):
                 row = journal.observe(cid, item, article, item.path.relative_to(root).as_posix())
                 if item.recorded or row["status"] in ("matched", "verified"):
                     status, reason = "дубли", "отметка реестра или журнала"
+                elif row["status"] == "draft_review":
+                    status, reason = "проверить", row["error"] or "существующий черновик"
                 elif item.hold:
                     status, reason = "проверить", item.hold
                 elif row["status"] in ("approved", "pending"):
@@ -63,7 +65,9 @@ def diagnose(root, channels, state, journal, revision):
                     initialized = journal.db.execute("SELECT 1 FROM sqlite_master WHERE name='daily_channels'").fetchone()
                     initialized = initialized and journal.db.execute("SELECT 1 FROM daily_channels WHERE channel=?", (cid,)).fetchone()
                     historical = initialized and journal.db.execute("SELECT 1 FROM daily_sources WHERE channel=? AND number=? AND historical=1", (cid,item.number)).fetchone()
-                    if initialized and not historical:
+                    if "first_number" in channel and int(item.number.split("-")[0]) >= channel["first_number"]:
+                        status, reason = "новые", "входит в диапазон загрузки"
+                    elif initialized and not historical:
                         status, reason = "новые", "готовый номер появился после первого запуска"
                     else:
                         status, reason = "архив", "номер исходного снимка"
@@ -115,6 +119,8 @@ def main():
         channels = json.loads((config if config.exists() else MODULE / "config.example.json")
                               .read_text(encoding="utf-8-sig"))["channels"]
         defaults = json.loads((MODULE / "config.example.json").read_text(encoding="utf-8-sig"))
+        if not any(c["id"] == "zzi" or c["folder"] == "ЖЖИ" for c in channels):
+            channels.append(next(c for c in defaults["channels"] if c["id"] == "zzi"))
         urls = {c["id"]: c["studio_url"] for c in defaults["channels"] if c.get("studio_url")}
         for channel in channels:
             if channel["id"] in urls:
