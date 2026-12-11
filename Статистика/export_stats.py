@@ -27,7 +27,7 @@ NAMES = {
     "Тётя Айгуль": "Тётя Айгуль | Рецепты и истории с Юга",
     "ЖЖИ": "ЖЖИ | Жизненные женские истории",
 }
-MONTHS = "янв фев мар апр май июн июл авг сен окт ноя дек".split()
+
 
 
 def report_url(folder, day):
@@ -73,19 +73,20 @@ def download(page, folder, day, path):
         raise PermissionError("Проверьте авторизацию и доступ к каналу.")
     visible("По дате события").first.wait_for()
     visible("Все платформы").first.wait_for()
-    visible("Всего за 1 день").first.wait_for()
-    month = MONTHS[day.month-1]
-    page.get_by_text(re.compile(rf"^0?{day.day}\s+{month}[а-я]*\.?\s+{day.year}$", re.I)).first.wait_for()
+    # The summary row is optional. Validate the actual period in the Excel header.
+    reports = page.get_by_text(re.compile(r"^\s*Отч[её]т\s*$", re.I)).filter(visible=True)
+    reports.first.wait_for(timeout=15000)
     if page.url.split("?")[0].rstrip("/") != url.split("?")[0]:
         raise ValueError("Студия сменила адрес канала. Проверьте вход.")
-    button = visible("Отчёт")
-    button.click()
-    visible("Выбранный период").wait_for()
-    from playwright.sync_api import expect
-    expect(button).to_have_count(2)
-    lower = max(button.all(), key=lambda b: b.bounding_box()["y"])
+    reports.click(timeout=15000)
+    visible("Выбранный период").first.wait_for(timeout=15000)
+    reports.nth(1).wait_for(timeout=15000)
+    buttons = reports.all()
+    if len(buttons) != 2:
+        raise ValueError("Не удалось определить кнопку скачивания отчёта")
+    lower = max(buttons, key=lambda b: b.bounding_box()["y"])
     with page.expect_download(timeout=90000) as event:
-        lower.click()
+        lower.click(timeout=15000)
     event.value.save_as(path)
     validate(path, folder, day)
 
@@ -158,6 +159,7 @@ def run(state, log):
     repo.mkdir(exist_ok=True)
     if not (repo / "HEAD").exists():
         git(repo, "init", "--bare")
+    log('Статистика — версия 12.12.2')
     today = datetime.now(MSK).date()
     head = fetch(repo)
     files = inventory(repo, head)
@@ -189,7 +191,7 @@ def run(state, log):
                         failures += 1
                         log(f"Ошибка: {str(exc)[:450]}")
                         if "Timeout" in str(exc):
-                            log("Проверьте доступ к статистике и кнопку отчёта.")
+                            log("Ожидание истекло. Элемент или действие указаны выше.")
                             break
                         if isinstance(exc, PermissionError):
                             break

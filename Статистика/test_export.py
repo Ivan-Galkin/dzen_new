@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 import export_stats as s
 
 
@@ -38,3 +38,27 @@ class Reports(unittest.TestCase):
                 self.assertEqual(s.fetch(cache), result)
                 self.assertEqual(s.inventory(cache, result), {key:(name,new)})
                 self.assertEqual(s.publish(cache, result, files, {key:(name,new)}),result)
+
+    def test_download_without_summary_or_date_label(self):
+        page = MagicMock()
+        page.url = s.report_url("Барская воля", s.START)
+        reports = MagicMock()
+        upper, lower = MagicMock(), MagicMock()
+        upper.bounding_box.return_value = {"y": 280}
+        lower.bounding_box.return_value = {"y": 640}
+        reports.all.return_value = [lower, upper]
+
+        def locate(label, **kwargs):
+            if isinstance(label, str):
+                self.assertIn(label, ("Все платформы", "По дате события", "Выбранный период"))
+                return MagicMock()
+            self.assertTrue(label.fullmatch("Отчёт"))
+            self.assertTrue(label.fullmatch("Отчет"))
+            return MagicMock(filter=MagicMock(return_value=reports))
+
+        page.get_by_text.side_effect = locate
+        with patch.object(s, "validate") as check:
+            s.download(page, "Барская воля", s.START, Path("report.xlsx"))
+            lower.click.assert_called_once()
+            upper.click.assert_not_called()
+            check.assert_called_once_with(Path("report.xlsx"), "Барская воля", s.START)
