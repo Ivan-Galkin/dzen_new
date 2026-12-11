@@ -12,6 +12,7 @@ from zipfile import ZipFile
 REMOTE = "https://github.com/Ivan-Galkin/dzen_new.git"
 MSK = timezone(timedelta(hours=3))
 DAY = timedelta(days=1)
+REFRESH_DAYS = 5
 START = date(2026, 12, 10)
 CHANNELS = {
     "Барская воля": "6ae66f59e7c94415a6b7bed0",
@@ -123,8 +124,9 @@ def inventory(repo, head):
 
 def plan(folder, today, files):
     day = today - DAY
-    while day >= START:
-        if day >= today - 2*DAY or (folder, day) not in files:
+    refresh_from = today - REFRESH_DAYS * DAY
+    while day >= min(START, refresh_from):
+        if day >= refresh_from or (folder, day) not in files:
             yield day
         day -= DAY
 
@@ -159,7 +161,7 @@ def run(state, log):
     repo.mkdir(exist_ok=True)
     if not (repo / "HEAD").exists():
         git(repo, "init", "--bare")
-    log('Статистика — версия 12.12.2')
+    log('Статистика — версия 12.12.3')
     today = datetime.now(MSK).date()
     head = fetch(repo)
     files = inventory(repo, head)

@@ -10,9 +10,16 @@ class Reports(unittest.TestCase):
         url = s.report_url("Барская воля", s.START + s.DAY)
         self.assertTrue(url.endswith("intervalStart=1796936400000&intervalEnd=1797022799999"))
         folder = "ЖЖИ"
-        existing = {(folder, s.START): ("path", "blob")}
-        self.assertEqual(list(s.plan(folder, s.START + 4*s.DAY, existing)),
-                         [s.START + n*s.DAY for n in (3, 2, 1)])
+        today = s.START + 8 * s.DAY
+        existing = {(folder, today - n * s.DAY): ("path", "blob") for n in range(1, 9)}
+        self.assertEqual(list(s.plan(folder, today, existing)),
+                         [today - n * s.DAY for n in range(1, 6)])
+        del existing[folder, today - 7 * s.DAY]
+        self.assertEqual(list(s.plan(folder, today, existing)),
+                         [today - n * s.DAY for n in (1, 2, 3, 4, 5, 7)])
+        early = s.START + 2 * s.DAY
+        self.assertEqual(list(s.plan(folder, early, {})),
+                         [early - n * s.DAY for n in range(1, 6)])
 
     def test_git(self):
         with tempfile.TemporaryDirectory() as tmp:
