@@ -1,4 +1,4 @@
-"""Развязка и молва против цифр первых 7 дней («Свои», «Кухня»), 12.12.2026.
+"""Развязка и молва против цифр первых 7 дней, 12.12.2026. Каналы: папки аргументами (по умолчанию Рассказы и «Общая кухня»), флаги -p, -v.
 Разметка из колонки «Формат» (развязка …) и «Двигатель» таблицы 00_НАЧНИ-ОТСЮДА.md; молва по словам в двигателе и заголовке."""
 import openpyxl, glob, re, os, datetime as dt, statistics as st, warnings, sys
 warnings.filterwarnings("ignore")
@@ -41,8 +41,10 @@ def файлы(папка):
         m = re.search(r"(\d+)", os.path.basename(f))
         if m: out[str(int(m.group(1)))] = norm(open(f, encoding="utf-8").read(3000))
     return out
+ПАПКИ = [a for a in sys.argv[1:] if not a.startswith("-")] or ["Рассказы", "Общая кухня"]
+КАНАЛЫ = [("Свои и чужие" if п == "Рассказы" else п) for п in ПАПКИ]
 итог = []
-for папка, кан in (("Рассказы", "Свои и чужие"), ("Общая кухня", "Общая кухня")):
+for папка, кан in zip(ПАПКИ, КАНАЛЫ):
     t = таблица(папка); fl = файлы(папка); ряд, послед = загрузить(кан)
     for ссылка, s in ряд.items():
         if s["вых"] < dt.date(2026, 11, 5) or s["вых"] + dt.timedelta(6) > послед: continue
@@ -57,8 +59,9 @@ def строка(имя, g):
     md = lambda f: st.median([f(x) for x in g])
     print(f"{имя:34} {len(g):3} {md(lambda x:x['отк']):8.0f} {md(lambda x:100*x['отк']/x['пок']):6.1f} {md(lambda x:100*x['доч']/x['отк']):6.1f} {md(lambda x:1000*x['подп']/x['отк']):6.2f} {md(lambda x:1000*x['лайк']/x['отк']):6.1f}")
 print(f"{'группа':34} {'n':>3} {'откр7':>8} {'CTR%':>6} {'доч%':>6} {'подп‰':>6} {'лайк‰':>6}")
-for кан in ("Свои и чужие", "Общая кухня"):
+for кан in КАНАЛЫ:
     g = [x for x in итог if x["кан"] == кан]
+    if not g: print("---", кан, ": нет данных"); continue
     print(f"--- {кан}: рассказы {min(x['n'] for x in g)}–{max(x['n'] for x in g)}, выход {min(x['вых'] for x in g)}…{max(x['вых'] for x in g)}")
     строка("все", g)
     for р in sorted(set(x["разв"] for x in g)): строка("развязка " + р, [x for x in g if x["разв"] == р])
@@ -69,8 +72,10 @@ if "-v" in sys.argv:
     for x in sorted(итог, key=lambda x: (x["кан"], x["n"])): print(x["кан"][:4], x["n"], x["разв"], "М" if x["молва"] else "-", x["отк"], round(100*x["доч"]/x["отк"]), x["подп"])
 if "-p" in sys.argv:
     print("\nдоля рассказов выше медианы канала по открытиям за 7 дней; средняя дата выхода")
-    for кан in ("Свои и чужие", "Общая кухня"):
-        g = [x for x in итог if x["кан"] == кан]; med = st.median([x["отк"] for x in g])
+    for кан in КАНАЛЫ:
+        g = [x for x in итог if x["кан"] == кан]
+        if not g: continue
+        med = st.median([x["отк"] for x in g])
         for р in sorted(set(x["разв"] for x in g)):
             h = [x for x in g if x["разв"] == р]
             ср = dt.date.fromordinal(int(st.mean([x["вых"].toordinal() for x in h])))
