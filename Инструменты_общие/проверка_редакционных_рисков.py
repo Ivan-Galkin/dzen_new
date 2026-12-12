@@ -89,6 +89,8 @@ def number_limits(length):
         if length <= upper:
             return ideal_lo, ideal_hi, limit_lo, limit_hi
 
+_TOPO = re.compile(r'(?<![А-Яа-яЁё])(?:в|во|из|до|к|ко|у|около|возле|под|по)\s+((?:Купчин|Мурин|Девяткин|Кудров|Парголов|Колпин|Пулков|Шувалов|Строгин|Люблин|Медведков|Кунцев|Чертанов|Бирюл[её]в|Тушин|Митин|Марьин|Свиблов|Бибирев|Очаков|Солнцев|Выхин|Жулебин|Новогиреев|Братеев|Орехов|Ясенев|Царицын|Перов|Кожухов)(?:е|а|у|ом))(?![А-Яа-яЁё])')
+
 def _locations(pattern, value, label):
     for i, line in enumerate(value.splitlines(), 1):
         found = pattern.findall(line)
@@ -128,6 +130,11 @@ def apply(check, title, body):
     check(not stamp, 'Штамп ожидания', len(stamp), '0')
     if stamp:
         _locations(_STAMP, body, 'ИСПРАВИТЬ штамп')
+    # Районы на -ино, -ово, -ево не склонять (с 12.12.2026, решение владельца): «в Купчино», не «в Купчине». Повод: «Кухня» 45, 48, 135, 155
+    topo = _TOPO.findall(body) + _TOPO.findall(title)
+    check(not topo, 'Склонённые районы', ', '.join(topo) or 'нет', '0: в Купчино, в Мурино, из Строгино (ОБЩИЕ_ПРАВИЛА_РАССКАЗОВ.md, с 12.12.2026)')
+    if topo:
+        _locations(_TOPO, body, 'ИСПРАВИТЬ район')
     # Абзацы-кирпичи (с 08.12.2026, решение владельца): на экране телефона длинный абзац и ряд длинных читаются стеной
     _pp = [l.strip() for l in body.splitlines() if l.strip()]
     _big = [(i, len(p)) for i, p in enumerate(_pp, 1) if len(p) > 450]
