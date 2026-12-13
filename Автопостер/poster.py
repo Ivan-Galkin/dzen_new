@@ -19,6 +19,7 @@ HOME = Path(os.getenv("LOCALAPPDATA", ".")) / "DzenDraftLoader"
 DATA = HOME / "poster"
 MSK = timezone(timedelta(hours=3))
 TEST = {"Свёкор с одним мешком", "Телеграмма на развод"}
+MAX_KEY = "max-" + urlsplit(CHANNEL["max"]).path.strip("/")
 MAX = "https://platform-api2.max.ru"
 MONTHS = "янв фев мар апр май июн июл авг сен окт ноя дек".split()
 
@@ -52,7 +53,7 @@ def request(api, url, **kwargs):
 
 
 def connect(api, platform):
-    token = secret(platform)
+    token = secret(MAX_KEY if platform == "max" else platform)
     if platform == "telegram":
         if not re.fullmatch(r"\d+:[\w-]+", token):
             raise Problem("Формат токена Telegram")
@@ -73,24 +74,39 @@ def connect(api, platform):
     headers = {"Authorization": token}
     def mx(route, **kw):
         return request(api, MAX + route, headers=headers, **kw)
-    path = DATA / "max-id.txt"
-    ids = set()
-    if path.exists():
-        ids.add(int(path.read_text()))
-    else:
-        print("Добавьте бота MAX в канал «Свои и чужие» с правом публикации.")
+    path = DATA / (MAX_KEY + "-id.txt")
+    print("MAX —", CHANNEL["max"])
+    seen = set()
+
+    def matches(candidate):
+        if candidate in seen:
+            return False
+        seen.add(candidate)
+        try:
+            chat = mx(f"/chats/{candidate}")
+        except Problem as exc:
+            if str(exc).startswith(("HTTP 403 ", "HTTP 404 ")):
+                return False
+            raise
+        return (chat["type"] == "channel" and
+                (chat.get("link") or "").rstrip("/") == CHANNEL["max"])
+
+    cid = int(path.read_text()) if path.exists() else None
+    if cid is None or not matches(cid):
+        print("Добавьте бота MAX в указанный канал с правом публикации.")
+        params = {"timeout": 10, "types": "bot_added"}
         for _ in range(12):
-            events = mx("/updates", params={"timeout": 10, "types": "bot_added"})["updates"]
-            ids.update(e["chat_id"] for e in events if e.get("update_type") == "bot_added")
-            if ids:
+            response = mx("/updates", params=params)
+            ids = (int(e["chat_id"]) for e in response["updates"]
+                   if e.get("update_type") == "bot_added")
+            cid = next((i for i in ids if matches(i)), None)
+            if cid is not None:
+                path.write_text(str(cid))
                 break
-    for cid in ids:
-        chat = mx(f"/chats/{int(cid)}")
-        if chat["type"] == "channel" and (chat.get("link") or "").rstrip("/") == CHANNEL["max"]:
-            path.write_text(str(cid))
-            break
-    else:
-        raise Problem("Канал MAX не определён. Повторно добавьте бота во время подключения.")
+            if response.get("marker") is not None:
+                params["marker"] = response["marker"]
+        else:
+            raise Problem("Канал MAX не определён. Повторно добавьте бота во время подключения.")
     me = mx(f"/chats/{cid}/members/me")
     if not {"write", "post_edit_delete_message"}.intersection(me.get("permissions") or []):
         raise Problem("Выдайте боту MAX право писать посты и запустите ещё раз")
@@ -209,7 +225,7 @@ def deliver(db, jobs, senders, test):
             while (delay := (due - datetime.now(MSK)).total_seconds()) > 0:
                 time.sleep(min(delay, 30))
         for platform, send in senders.items():
-            key = (url, platform)
+            key = (url, MAX_KEY if platform == "max" else platform)
             with db:
                 if not db.execute("INSERT OR IGNORE INTO sent VALUES(?,?,'сверить вручную')", key).rowcount:
                     status = db.execute("SELECT status FROM sent WHERE url=? AND platform=?", key).fetchone()[0]

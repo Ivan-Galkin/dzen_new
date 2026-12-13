@@ -8,7 +8,7 @@ from parser import parse
 
 CHANNEL = {
     "pending": "https://dzen.ru/profile/editor/svoi_i_chuzhie/publications?state=pending",
-    "max": "https://max.ru/channel_svoi_i_chuzhie",
+    "max": "https://max.ru/channel_dzen_svoi_i_chuzhie",
     "telegram": "@dzen_svoi_i_chuzhie",
 }
 
@@ -34,3 +34,4 @@ def previews(source, title, opening, url):
             excerpt = body.decode("utf-16-le")
         result[platform] = head + excerpt + footer
     return result
+
