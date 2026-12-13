@@ -5,6 +5,7 @@ import os
 import re
 import sqlite3
 import subprocess
+from time import sleep
 import tempfile
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
@@ -131,7 +132,18 @@ def plan(folder, today, files):
         day -= DAY
 
 
-def publish(repo, head, original, pending):
+def retry_fetch(repo, log):
+    for attempt in range(3):
+        try:
+            return fetch(repo)
+        except (RuntimeError, subprocess.TimeoutExpired) as exc:
+            log(f"Git fetch, попытка {attempt + 1}/3: {exc}")
+            if attempt == 2:
+                raise
+            sleep(3 * (attempt + 1))
+
+
+def publish(repo, head, original, pending, log=print):
     for attempt in range(3):
         current = inventory(repo, head)
         git(repo, "read-tree", head)
@@ -149,10 +161,15 @@ def publish(repo, head, original, pending):
         try:
             git(repo, "push", REMOTE, commit + ":refs/heads/master")
             return commit
-        except RuntimeError:
+        except (RuntimeError, subprocess.TimeoutExpired) as exc:
+            log(f"Git push, попытка {attempt + 1}/3: {exc}")
+            sleep(3 * (attempt + 1))
+            head = retry_fetch(repo, log)
             if attempt == 2:
+                remote_files = inventory(repo, head)
+                if all(remote_files.get(key) == value for key, value in pending.items()):
+                    return head
                 raise
-            head = fetch(repo)
 
 
 def run(state, log):
@@ -161,9 +178,10 @@ def run(state, log):
     repo.mkdir(exist_ok=True)
     if not (repo / "HEAD").exists():
         git(repo, "init", "--bare")
-    log('Статистика — версия 12.12.3')
+    log('Статистика — версия 13.12.1')
     today = datetime.now(MSK).date()
-    head = fetch(repo)
+    head = retry_fetch(repo, log)
+    log(f"Исходная версия master — {head}")
     files = inventory(repo, head)
     pending = {}
     failures = 0
@@ -205,8 +223,11 @@ def run(state, log):
         finally:
             ctx.close()
     if pending:
-        commit = publish(repo, head, files, pending)
+        log(f"Отправляю в GitHub файлов: {len(pending)}")
+        commit = publish(repo, head, files, pending, log)
         log(f"GitHub master — {commit}, файлов: {len(pending)}")
+    else:
+        log("Нет изменённых файлов для отправки в GitHub.")
     log(f"Ошибок: {failures}")
     return int(bool(failures))
 
@@ -214,16 +235,24 @@ def run(state, log):
 if __name__ == "__main__":
     state = Path(os.environ["LOCALAPPDATA"]) / "DzenDraftLoader"
     state.mkdir(exist_ok=True)
-    with (state / "stats-report.txt").open("w", encoding="utf-8-sig") as report:
-        def log(message):
-            print(message, flush=True)
-            print(message, file=report, flush=True)
-        lock = sqlite3.connect(state / "lock.sqlite", timeout=0)
-        try:
-            lock.execute("BEGIN EXCLUSIVE")
-            raise SystemExit(run(state, log))
-        except Exception as error:
-            log(f"Остановлено: {error}")
-            raise SystemExit(1)
-        finally:
-            lock.close()
+    lock = sqlite3.connect(state / "lock.sqlite", timeout=0)
+    try:
+        lock.execute("BEGIN EXCLUSIVE")
+    except sqlite3.OperationalError:
+        raise SystemExit("Загрузчик уже работает или журнал блокировки недоступен.")
+    try:
+        report_path = state / "stats-report.txt"
+        if report_path.exists():
+            report_path.replace(state / "stats-report-previous.txt")
+        with report_path.open("w", encoding="utf-8-sig") as report:
+            def log(message):
+                print(message, flush=True)
+                print(message, file=report, flush=True)
+            try:
+                log(f"Начало {datetime.now(MSK):%Y-%m-%d %H:%M:%S} МСК")
+                raise SystemExit(run(state, log))
+            except Exception as error:
+                log(f"Остановлено: {error}")
+                raise SystemExit(1)
+    finally:
+        lock.close()

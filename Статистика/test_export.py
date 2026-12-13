@@ -69,3 +69,14 @@ class Reports(unittest.TestCase):
             lower.click.assert_called_once()
             upper.click.assert_not_called()
             check.assert_called_once_with(Path("report.xlsx"), "Барская воля", s.START)
+
+    @patch.object(s, "sleep")
+    def test_timeout_during_upload(self, sleep):
+        key = ("ЖЖИ", s.START)
+        batch = {key: ("report.xlsx", "new")}
+        with patch.object(s, "inventory", side_effect=[{}, batch]), \
+             patch.object(s, "git", side_effect=[None, None, "tree", "old", "commit",
+                s.subprocess.TimeoutExpired("push", 240), RuntimeError("network"), None, "updated",
+                None, "tree", "tree"]) as git:
+            self.assertEqual(s.publish(None, "head", {}, batch, MagicMock()), "updated")
+            self.assertEqual(sum(call.args[1] == "push" for call in git.call_args_list), 1)
