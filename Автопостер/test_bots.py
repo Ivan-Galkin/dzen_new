@@ -20,7 +20,7 @@ class Bots(unittest.TestCase):
             {"id": 42}, {"type": "channel", "username": p.CHANNEL["telegram"][1:], "id": -9},
             {"can_post_messages": True}, {"message_id": 7}]]
         with tempfile.TemporaryDirectory() as tmp, patch.object(p, "DATA", p.Path(tmp)), patch.dict(
-                "sys.modules", win32crypt=crypto), patch.object(p, "getpass", return_value="123:example"):
+                "sys.modules", win32crypt=crypto), patch.object(p, "prompt_token", return_value="123:example"):
             path = p.DATA / "telegram.bin"
             path.write_bytes(b"old")
             send = p.connect(api, "telegram")
@@ -51,3 +51,11 @@ class Bots(unittest.TestCase):
             p.request(api, p.MAX + "/me")
         self.assertIn("DNS", str(err.exception))
         self.assertNotIn("private", str(err.exception))
+
+    def test_input(self):
+        self.assertEqual(p.normalize_token(" \u200b«123:ab_cd-X»\r\n"), "123:ab_cd-X")
+        self.assertFalse(p.token_error("123:ab_cd-X", True))
+        self.assertFalse(p.token_error("abc.abc-123=", False))
+        for raw in ("", "\x16", "token key", "abc\n123", "тест"):
+            for tg in (True, False):
+                self.assertTrue(p.token_error(raw, tg))

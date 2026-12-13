@@ -13,7 +13,6 @@ import sys
 import time
 import sqlite3
 from datetime import datetime, timedelta, timezone
-from getpass import getpass
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -86,6 +85,119 @@ def request(api, url, *, method="GET", params=None, headers=None, data=None, mul
         raise Problem(f"{host} — {reason}") from None
 
 
+def normalize_token(raw):
+    # Убираем невидимые символы оформления при копировании из мессенджера.
+    raw = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]", "", raw)
+    return raw.strip().strip("\u0060\"'«»").strip()
+
+
+def token_error(value, telegram):
+    if not value:
+        return "Поле пустое"
+    if "\x16" in value:
+        return "Вместо текста получен Ctrl+V. Используйте кнопку «Вставить»."
+    if any(c.isspace() for c in value):
+        return "Внутри есть пробелы или переносы строк. Скопируйте только ключ."
+    if not value.isascii() or not value.isprintable():
+        return "Есть посторонние символы. Проверьте текст кнопкой «Показать»."
+    if telegram and not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", value):
+        return "Нужны цифры, двоеточие и ключ из @BotFather."
+    if not telegram and value.startswith(("http:", "https:", "@")):
+        return "Скопируйте токен бота MAX, проверьте содержимое буфера."
+    return ""
+
+
+def prompt_token(telegram):
+    label = "Telegram из @BotFather" if telegram else "MAX для dzen_avtoposter"
+    print("Введите токен " + label + " в отдельном окне.")
+    try:
+        import tkinter as tk
+        from tkinter import ttk
+        window = tk.Tk()
+    except (ImportError, RuntimeError, OSError):
+        return clipboard_token(label, telegram)
+    except Exception as exc:
+        if type(exc).__name__ == "TclError":
+            return clipboard_token(label, telegram)
+        raise
+    window.title("Автопостер — " + label)
+    window.attributes("-topmost", True)
+    box = ttk.Frame(window, padding=18)
+    box.pack(fill="both", expand=True)
+    ttk.Label(box, text="Токен " + label, font=("Segoe UI", 13)).pack(anchor="w")
+    ttk.Label(box, text="Скопируйте ключ и нажмите «Вставить». В отчёт ключ не попадёт.").pack(anchor="w", pady=6)
+    raw = tk.StringVar(window)
+    field = ttk.Entry(box, textvariable=raw, show="*", width=82)
+    field.pack(fill="x", pady=5)
+    status = ttk.Label(box)
+    status.pack(anchor="w", pady=6)
+    buttons = ttk.Frame(box)
+    buttons.pack(fill="x")
+    result = []
+
+    def update(*args):
+        value = normalize_token(raw.get())
+        reason = token_error(value, telegram)
+        status.configure(text=f"Знаков: {len(value)}. " + (reason or "Можно проверить токен."),
+                         foreground="#a02b20" if reason else "#006638")
+        ok.configure(state="disabled" if reason else "normal")
+
+    def paste(event=None):
+        try:
+            raw.set(normalize_token(window.clipboard_get()))
+            field.xview_moveto(0)
+        except tk.TclError:
+            raw.set("")
+            status.configure(text="Буфер обмена недоступен. Скопируйте ключ ещё раз.")
+        return "break"
+
+    def accept(event=None):
+        value = normalize_token(raw.get())
+        if not token_error(value, telegram):
+            result.append(value)
+            window.destroy()
+
+    def toggle():
+        hidden = bool(field.cget("show"))
+        field.configure(show="" if hidden else "*")
+        reveal.configure(text="Скрыть" if hidden else "Показать")
+
+    ttk.Button(buttons, text="Вставить", command=paste).pack(side="left")
+    reveal = ttk.Button(buttons, text="Показать", command=toggle)
+    reveal.pack(side="left", padx=6)
+    ok = ttk.Button(buttons, text="Проверить", command=accept)
+    ok.pack(side="right")
+    ttk.Button(buttons, text="Пропустить", command=window.destroy).pack(side="right", padx=6)
+    raw.trace_add("write", update)
+    field.bind("<<Paste>>", paste)
+    window.bind("<Return>", accept)
+    window.bind("<Escape>", lambda event: window.destroy())
+    update()
+    field.focus_set()
+    window.mainloop()
+    return result[0] if result else ""
+
+
+def clipboard_token(label, telegram):
+    import win32clipboard as cb
+    print("Окно недоступно. Скопируйте токен " + label + ". В консоль вставлять не нужно.")
+    while input("Enter — взять из буфера обмена, 0 — пропустить: ").strip() != "0":
+        try:
+            cb.OpenClipboard()
+            try:
+                value = normalize_token(cb.GetClipboardData(cb.CF_UNICODETEXT))
+            finally:
+                cb.CloseClipboard()
+        except Exception:
+            print("Скопируйте текст ещё раз.")
+            continue
+        reason = token_error(value, telegram)
+        print(f"Знаков: {len(value)}.", reason)
+        if not reason and input("1 — проверить, Enter — повторить: ").strip() == "1":
+            return value
+    return ""
+
+
 def secret(api, platform):
     import win32crypt
     telegram = platform == "telegram"
@@ -97,18 +209,16 @@ def secret(api, platform):
             value = win32crypt.CryptUnprotectData(path.read_bytes(), None, None, None, 1)[1].decode()
         except Exception:
             print("Не удалось прочитать сохранённый токен.")
+    value = normalize_token(value)
+    if value and token_error(value, telegram):
+        print(platform, "— старый ключ не подходит, введите заново.")
+        value = ""
     for _ in range(3):
         saved = bool(value)
         if not saved:
-            label = "Telegram из @BotFather (цифры:ключ)" if telegram else "MAX для dzen_avtoposter"
-            value = getpass("Вставьте токен " + label + " и нажмите Enter (скрыто, пусто — пропустить): ").strip()
+            value = prompt_token(telegram)
             if not value:
                 raise Problem("Пропущено по запросу")
-        if (not value.isascii() or not value.isprintable() or " " in value or
-                (telegram and not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", value))):
-            print("Неверный формат. Скопируйте только токен целиком.")
-            value = ""
-            continue
         try:
             if telegram:
                 bot = request(api, "https://api.telegram.org/bot" + value + "/getMe")["result"]
@@ -327,7 +437,7 @@ def main():
     test = sys.argv[1:] == ["test"]
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
-    print("Автопостер 14.12.2")
+    print("Автопостер 14.12.3")
     print("ТЕСТ СЕЙЧАС" if test else "ПО РАСПИСАНИЮ", "— Свои и чужие")
     with sync_playwright() as pw:
         ctx = pw.chromium.launch_persistent_context(str(HOME / "profiles" / "main"),
