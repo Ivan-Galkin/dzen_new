@@ -71,13 +71,22 @@ _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', tex
 n = len(text)
 lo, hi = (8500, 12000) if chapter else (P['lo'], P['hi'])
 pl, ph = (55, 80) if chapter else P['paras']
-# Нижняя граница объёма мягкая (с 08.12.2026, решение владельца): до 20% короче нормы можно, если история рассказана; воду не добирать
-_lo_hard = int(lo * 0.8)
-check(_lo_hard <= n <= hi, 'Знаков', n, f'{lo}–{hi}; от {_lo_hard} можно, если история рассказана (с 08.12.2026)')
-if _lo_hard <= n < lo:
+# Объём (с 13.12.2026, решение владельца; все каналы, кроме ЖЖИ): от 10 000 знаков, потолка нет. Писать столько, сколько держит сюжет:
+# длиннее лучше (минуты дочитывания), но без воды; дописывать ради объёма нельзя. Главы и рассказы идущих тестов (ТЕСТ-19/21) держат свою норму.
+_t_len = bool(globals().get('_t19', False))
+if chapter or _t_len:
+    _lo_hard = 11000 if _t_len else int(lo * 0.8)
+    check(_lo_hard <= n <= hi, 'Знаков', n, f'{lo}–{hi}; от {_lo_hard} можно, если история рассказана (норма теста или главы)')
+else:
+    _lo_hard = lo = 10000
+    hi = max(hi, n)
+    check(n >= 10000, 'Знаков', n, 'от 10 000, потолка нет (с 13.12.2026): длиннее лучше, если сюжет держит; воду не добирать')
+if _t_len and _lo_hard <= n < lo:
     print(f'ПРОВЕРИТЬ Объём {n} ниже ориентира {lo}: воду не добирать (описания, пересказ, повтор чувств); дописывать, только если есть новый шаг конфликта, сценой с репликами')
 if n < lo:
     pl = int(pl * n / lo)
+if n > hi * 1.05 or (not chapter and not _t_len and n > P['hi']):
+    ph = max(ph, int(ph * n / P['hi']))
 check(pl <= len(paras) <= ph, 'Абзацев', len(paras), f'{pl}–{ph}')
 dia = [p for p in paras if p.startswith('—')]
 share = len(dia) / len(paras) if paras else 0
