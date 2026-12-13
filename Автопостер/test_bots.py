@@ -1,0 +1,53 @@
+import io
+import json
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+import poster as p
+
+
+def response(data):
+    return io.BytesIO(json.dumps(data).encode())
+
+
+class Bots(unittest.TestCase):
+    def test_telegram_input_and_photo(self):
+        crypto = Mock()
+        crypto.CryptUnprotectData.return_value = (None, b"wrong")
+        crypto.CryptProtectData.return_value = b"encrypted"
+        api = Mock()
+        api.open.side_effect = [response({"result": value}) for value in [
+            {"id": 42}, {"type": "channel", "username": p.CHANNEL["telegram"][1:], "id": -9},
+            {"can_post_messages": True}, {"message_id": 7}]]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(p, "DATA", p.Path(tmp)), patch.dict(
+                "sys.modules", win32crypt=crypto), patch.object(p, "getpass", return_value="123:example"):
+            path = p.DATA / "telegram.bin"
+            path.write_bytes(b"old")
+            send = p.connect(api, "telegram")
+            self.assertEqual(path.read_bytes(), b"encrypted")
+            self.assertEqual(send("тест", {"buffer": b"photo-bytes"}), 7)
+            req = api.open.call_args.args[0]
+            self.assertTrue(req.full_url.endswith("/sendPhoto"))
+            self.assertIn(b"photo-bytes", req.data)
+            self.assertIn("тест".encode(), req.data)
+
+    def test_max(self):
+        api = Mock()
+        api.open.side_effect = [response(value) for value in [
+            {"updates": [{"update_type": "bot_added", "chat_id": -5}]},
+            {"type": "channel", "link": p.CHANNEL["max"]}, {"permissions": ["write"]},
+            {"url": "https://iu.oneme.ru/uploadImage"}, {"photos": {"1": {"token": "image"}}},
+            {"message": {"body": {"mid": "ok"}}}]]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(p, "DATA", p.Path(tmp)), patch.object(
+                p, "secret", return_value=("fake", {})), patch.object(p.time, "sleep"):
+            send = p.connect(api, "max")
+            self.assertEqual(send("тест", {"buffer": b"photo"}), "ok")
+            self.assertTrue(api.open.call_args.args[0].full_url.endswith("messages?chat_id=-5"))
+
+    def test_network(self):
+        api = Mock()
+        api.open.side_effect = p.socket.gaierror("private")
+        with self.assertRaises(p.Problem) as err:
+            p.request(api, p.MAX + "/me")
+        self.assertIn("DNS", str(err.exception))
+        self.assertNotIn("private", str(err.exception))

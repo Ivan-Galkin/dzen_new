@@ -1,5 +1,12 @@
 """Windows. Первая пара каналов — Свои и чужие."""
 import io
+import json
+import ssl
+import socket
+import uuid
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, build_opener, HTTPRedirectHandler
 import os
 import re
 import sys
@@ -28,42 +35,108 @@ class Problem(Exception):
     pass
 
 
-def secret(name):
-    import win32crypt
-    path = DATA / (name + ".bin")
-    if path.exists():
-        return win32crypt.CryptUnprotectData(path.read_bytes(), None, None, None, 1)[1].decode()
-    value = getpass("Вставьте токен " + name + " (ввод скрыт), Enter: ").strip()
-    if not value or any(c.isspace() for c in value):
-        raise Problem("Нет токена " + name)
-    path.write_bytes(win32crypt.CryptProtectData(value.encode(), name, None, None, None, 1))
-    return value
+class Rejected(Problem):
+    pass
 
 
-def request(api, url, **kwargs):
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def request(api, url, *, method="GET", params=None, headers=None, data=None, multipart=None):
+    host = urlsplit(url).hostname
+    headers = dict(headers or {})
+    if params:
+        url += "?" + urlencode(params)
+    body = None
+    if multipart:
+        boundary = uuid.uuid4().hex
+        parts = []
+        for key, value in multipart.items():
+            prefix = f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"'
+            if isinstance(value, dict):
+                prefix += '; filename="cover.jpg"\r\nContent-Type: image/jpeg'
+                content = value["buffer"]
+            else:
+                content = value.encode()
+            parts.extend([(prefix + "\r\n\r\n").encode(), content, b"\r\n"])
+        body = b"".join(parts) + f"--{boundary}--\r\n".encode()
+        headers["Content-Type"] = "multipart/form-data; boundary=" + boundary
+    elif data is not None:
+        body = json.dumps(data, ensure_ascii=False).encode()
+        headers["Content-Type"] = "application/json"
     try:
-        r = api.fetch(url, timeout=30000, max_redirects=0, **kwargs)
-        if not r.ok:
-            raise Problem(f"HTTP {r.status} при обращении к {urlsplit(url).hostname}")
-        return r.json()
-    except Problem:
-        raise
-    except Exception:
-        raise Problem("Нет подтверждения от " + urlsplit(url).hostname) from None
+        with api.open(Request(url, body, headers, method=method), timeout=35) as response:
+            return json.load(response)
+    except HTTPError as exc:
+        raise Rejected(f"HTTP {exc.code} от {host}") from None
+    except Exception as exc:
+        cause = getattr(exc, "reason", exc)
+        if isinstance(cause, ssl.SSLCertVerificationError):
+            reason = f"Windows не подтвердила сертификат TLS (код {getattr(cause, 'verify_code', '?')})"
+        elif isinstance(cause, socket.gaierror):
+            reason = "DNS не нашёл адрес сервера"
+        elif isinstance(cause, TimeoutError):
+            reason = "сервер не ответил за 35 секунд"
+        elif isinstance(cause, json.JSONDecodeError):
+            reason = "сервер вернул некорректный JSON"
+        else:
+            reason = f"{type(cause).__name__}, код {getattr(cause, 'errno', None)}"
+        raise Problem(f"{host} — {reason}") from None
+
+
+def secret(api, platform):
+    import win32crypt
+    telegram = platform == "telegram"
+    name = "telegram" if telegram else MAX_KEY
+    path = DATA / (name + ".bin")
+    value = ""
+    if path.exists():
+        try:
+            value = win32crypt.CryptUnprotectData(path.read_bytes(), None, None, None, 1)[1].decode()
+        except Exception:
+            print("Не удалось прочитать сохранённый токен.")
+    for _ in range(3):
+        saved = bool(value)
+        if not saved:
+            label = "Telegram из @BotFather (цифры:ключ)" if telegram else "MAX для dzen_avtoposter"
+            value = getpass("Вставьте токен " + label + " и нажмите Enter (скрыто, пусто — пропустить): ").strip()
+            if not value:
+                raise Problem("Пропущено по запросу")
+        if (not value.isascii() or not value.isprintable() or " " in value or
+                (telegram and not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", value))):
+            print("Неверный формат. Скопируйте только токен целиком.")
+            value = ""
+            continue
+        try:
+            if telegram:
+                bot = request(api, "https://api.telegram.org/bot" + value + "/getMe")["result"]
+            else:
+                bot = request(api, MAX + "/me", headers={"Authorization": value})
+        except Rejected as exc:
+            if not str(exc).startswith(("HTTP 401 ", "HTTP 404 ") if telegram else ("HTTP 401 ",)):
+                raise
+            print("Бот не принял токен. Введите заново.")
+            value = ""
+            continue
+        if not saved:
+            path.write_bytes(win32crypt.CryptProtectData(value.encode(), name, None, None, None, 1))
+        print(platform, "токен проверен")
+        return value, bot
+    raise Problem("Не удалось проверить токен. Запустите заново.")
 
 
 def connect(api, platform):
-    token = secret(MAX_KEY if platform == "max" else platform)
+    token, bot = secret(api, platform)
     if platform == "telegram":
-        if not re.fullmatch(r"\d+:[\w-]+", token):
-            raise Problem("Формат токена Telegram")
-        def tg(method, **kw):
-            return request(api, "https://api.telegram.org/bot" + token + "/" + method, **kw)["result"]
+        def tg(endpoint, **kw):
+            return request(api, "https://api.telegram.org/bot" + token + "/" + endpoint, **kw)["result"]
         chat = tg("getChat", params={"chat_id": CHANNEL["telegram"]})
         if chat["type"] != "channel" or "@" + chat["username"] != CHANNEL["telegram"]:
             raise Problem("Канал Telegram не совпал")
         cid = str(chat["id"])
-        member = tg("getChatMember", params={"chat_id": cid, "user_id": str(tg("getMe")["id"])})
+        member = tg("getChatMember", params={"chat_id": cid, "user_id": str(bot["id"])})
         if not member.get("can_post_messages"):
             raise Problem("Нет права публикации Telegram")
         def send(text, photo):
@@ -233,6 +306,14 @@ def deliver(db, jobs, senders, test):
                     continue
             try:
                 mid = send(texts[platform], {"name": "cover.jpg", "mimeType": "image/jpeg", "buffer": image})
+            except Rejected as exc:
+                if str(exc).startswith(("HTTP 400 ", "HTTP 401 ", "HTTP 403 ", "HTTP 404 ", "HTTP 429 ")):
+                    with db:
+                        db.execute("DELETE FROM sent WHERE url=? AND platform=?", key)
+                    print(platform, title, exc, "— запрос отклонён, можно повторить запуск")
+                else:
+                    print(platform, title, exc, "— проверьте канал")
+                continue
             except Exception as exc:
                 print(platform, title, error(exc), "— проверьте канал перед повтором")
                 continue
@@ -246,6 +327,7 @@ def main():
     test = sys.argv[1:] == ["test"]
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
+    print("Автопостер 14.12.2")
     print("ТЕСТ СЕЙЧАС" if test else "ПО РАСПИСАНИЮ", "— Свои и чужие")
     with sync_playwright() as pw:
         ctx = pw.chromium.launch_persistent_context(str(HOME / "profiles" / "main"),
@@ -254,18 +336,23 @@ def main():
             jobs = collect(ctx, test)
         finally:
             ctx.close()
-        api = pw.request.new_context()
-        senders = {}
+    # Системные сертификаты Windows. Заголовки и токены не пересылаем при редиректе.
+    api = build_opener(NoRedirect())
+    senders = {}
+    with sqlite3.connect(DATA / "posts.db") as db:
         for name in ("telegram", "max"):
             try:
                 senders[name] = connect(api, name)
                 print(name, "права подтверждены")
             except Exception as exc:
                 print(name, error(exc))
+                continue
+            if test:
+                deliver(db, jobs, {name: senders[name]}, True)
         if not senders:
             raise Problem("Нет подключённых каналов")
-        with sqlite3.connect(DATA / "posts.db") as db:
-            deliver(db, jobs, senders, test)
+        if not test:
+            deliver(db, jobs, senders, False)
 
 
 if __name__ == "__main__":
