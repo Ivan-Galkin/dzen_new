@@ -72,11 +72,15 @@ n = len(text)
 lo, hi = (8500, 12000) if chapter else (P['lo'], P['hi'])
 pl, ph = (55, 80) if chapter else P['paras']
 # Объём (с 13.12.2026, решение владельца; все каналы, кроме ЖЖИ): от 10 000 знаков, потолка нет. Писать столько, сколько держит сюжет:
-# длиннее лучше (минуты дочитывания), но без воды; дописывать ради объёма нельзя. Главы и рассказы идущих тестов (ТЕСТ-19/21) держат свою норму.
+# длиннее лучше (минуты дочитывания), но без воды; дописывать ради объёма нельзя. Глава от своего минимума без потолка; рассказы идущих тестов (ТЕСТ-19/21) держат норму до конца диапазона, дальше правило включается само.
 _t_len = bool(globals().get('_t19', False))
-if chapter or _t_len:
-    _lo_hard = 11000 if _t_len else int(lo * 0.8)
-    check(_lo_hard <= n <= hi, 'Знаков', n, f'{lo}–{hi}; от {_lo_hard} можно, если история рассказана (норма теста или главы)')
+if _t_len:
+    _lo_hard = 11000
+    check(_lo_hard <= n <= hi, 'Знаков', n, f'{lo}–{hi}; от {_lo_hard} можно (норма идущего теста; после диапазона теста потолок снимается сам)')
+elif chapter:
+    _lo_hard = lo
+    hi = max(hi, n)
+    check(n >= lo, 'Знаков', n, f'глава от {lo}, потолка нет (с 13.12.2026)')
 else:
     _lo_hard = lo = 10000
     hi = max(hi, n)
@@ -85,8 +89,8 @@ if _t_len and _lo_hard <= n < lo:
     print(f'ПРОВЕРИТЬ Объём {n} ниже ориентира {lo}: воду не добирать (описания, пересказ, повтор чувств); дописывать, только если есть новый шаг конфликта, сценой с репликами')
 if n < lo:
     pl = int(pl * n / lo)
-if n > hi * 1.05 or (not chapter and not _t_len and n > P['hi']):
-    ph = max(ph, int(ph * n / P['hi']))
+if not _t_len and n > (12000 if chapter else P['hi']):
+    ph = max(ph, int(ph * n / (12000 if chapter else P['hi'])))
 check(pl <= len(paras) <= ph, 'Абзацев', len(paras), f'{pl}–{ph}')
 dia = [p for p in paras if p.startswith('—')]
 share = len(dia) / len(paras) if paras else 0
