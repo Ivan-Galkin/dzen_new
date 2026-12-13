@@ -1,4 +1,4 @@
-"""Подготовка анонса из исходника. Публичная ссылка передаётся отдельно для кнопки."""
+"""Подготовка анонса из исходника. Ссылка входит в лимит."""
 from pathlib import Path
 import re
 import sys
@@ -13,21 +13,24 @@ CHANNEL = {
 }
 
 
-def previews(source, title, opening):
+def previews(source, title, opening, url):
     article = parse(source)
-    paragraphs = re.split(r"\n\s*\n", article.body.strip())
     prefix = " ".join(opening.split()).rstrip(".…")
     if len(prefix) < 30 or not " ".join(article.body.split()).startswith(prefix):
         raise ValueError("Начало в Студии отличается от исходника")
+    if not re.fullmatch(r"https://dzen\.ru/(?:a|b|media)/[\w/-]+", url):
+        raise ValueError("Нужна читательская ссылка на статью Дзена")
+    head = title.strip() + "\n\n"
+    footer = "\n\nДочитать рассказ в Дзене → " + url
+    body = article.body.strip().encode("utf-16-le")
     result = {}
-    for platform, limit in (("max", 2300), ("telegram", 980)):
-        text = title.strip()
-        for paragraph in paragraphs:
-            candidate = text + "\n\n" + paragraph.strip()
-            if len(candidate.encode("utf-16-le")) // 2 > limit:
-                break
-            text = candidate
-        if text == title.strip():
-            raise ValueError("Первый абзац не помещается в анонс")
-        result[platform] = text
+    for platform, limit in (("max", 4000), ("telegram", 1024)):
+        budget = limit * 2 - len((head + footer).encode("utf-16-le"))
+        if budget < 4:
+            raise ValueError("Слишком длинный заголовок или ссылка")
+        if len(body) > budget:
+            excerpt = body[:budget - 2].decode("utf-16-le", errors="ignore").rstrip() + "…"
+        else:
+            excerpt = body.decode("utf-16-le")
+        result[platform] = head + excerpt + footer
     return result
