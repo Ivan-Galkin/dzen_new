@@ -59,3 +59,19 @@ class Bots(unittest.TestCase):
         for raw in ("", "\x16", "token key", "abc\n123", "тест"):
             for tg in (True, False):
                 self.assertTrue(p.token_error(raw, tg))
+
+    def test_existing_channel(self):
+        for link in (p.CHANNEL["max"], "https://max.ru/other"):
+            api = Mock()
+            api.open.side_effect = [response(value) for value in [
+                {"updates": []}, {"chat_id": -523, "type": "channel", "link": link},
+                {"permissions": ["write"]}]]
+            with tempfile.TemporaryDirectory() as tmp, patch.object(p, "DATA", p.Path(tmp)), patch.object(
+                    p, "secret", return_value=("fake", {})), patch("builtins.input", return_value="https://web.max.ru/-523"):
+                if link == p.CHANNEL["max"]:
+                    self.assertTrue(callable(p.connect(api, "max")))
+                    self.assertEqual((p.DATA / (p.MAX_KEY + "-id.txt")).read_text(), "-523")
+                else:
+                    with self.assertRaises(p.Problem):
+                        p.connect(api, "max")
+                    self.assertFalse(list(p.DATA.iterdir()))

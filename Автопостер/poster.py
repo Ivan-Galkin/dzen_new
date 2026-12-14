@@ -237,6 +237,13 @@ def secret(api, platform):
     raise Problem("Не удалось проверить токен. Запустите заново.")
 
 
+def max_id(raw):
+    match = re.fullmatch(r"(?:https://web[.]max[.]ru/)?(-[1-9][0-9]{0,18})/?(?:[?#].*)?", raw.strip())
+    if not match:
+        raise Problem("MAX — нужен адрес открытого канала из web.max.ru с числом после минуса.")
+    return int(match[1])
+
+
 def connect(api, platform):
     token, bot = secret(api, platform)
     if platform == "telegram":
@@ -259,37 +266,55 @@ def connect(api, platform):
         return request(api, MAX + route, headers=headers, **kw)
     path = DATA / (MAX_KEY + "-id.txt")
     print("MAX —", CHANNEL["max"])
-    seen = set()
+    print("Бот MAX:", bot.get("name") or bot.get("username") or bot.get("user_id", ""))
+    expected = CHANNEL["max"].rstrip("/")
 
     def matches(candidate):
-        if candidate in seen:
+        chat = mx(f"/chats/{candidate}")
+        if chat.get("type") != "channel" or int(chat.get("chat_id", candidate)) != candidate:
             return False
-        seen.add(candidate)
-        try:
-            chat = mx(f"/chats/{candidate}")
-        except Problem as exc:
-            if str(exc).startswith(("HTTP 403 ", "HTTP 404 ")):
-                return False
-            raise
-        return (chat["type"] == "channel" and
-                (chat.get("link") or "").rstrip("/") == CHANNEL["max"])
+        link = (chat.get("link") or "").split("?")[0].rstrip("/")
+        if link != expected:
+            print("MAX — у канала", chat.get("title", ""), "другая или отсутствующая публичная ссылка.")
+            return False
+        return True
 
-    cid = int(path.read_text()) if path.exists() else None
-    if cid is None or not matches(cid):
-        print("Добавьте бота MAX в указанный канал с правом публикации.")
-        params = {"timeout": 10, "types": "bot_added"}
-        for _ in range(12):
-            response = mx("/updates", params=params)
-            ids = (int(e["chat_id"]) for e in response["updates"]
-                   if e.get("update_type") == "bot_added")
-            cid = next((i for i in ids if matches(i)), None)
-            if cid is not None:
-                path.write_text(str(cid))
-                break
-            if response.get("marker") is not None:
-                params["marker"] = response["marker"]
-        else:
-            raise Problem("Канал MAX не определён. Повторно добавьте бота во время подключения.")
+    cid = None
+    if path.exists():
+        saved = int(path.read_text())
+        try:
+            if matches(saved):
+                cid = saved
+        except Rejected as exc:
+            if not str(exc).startswith(("HTTP 403 ", "HTTP 404 ")):
+                raise
+    if cid is None:
+        try:
+            response = mx("/updates", params={"timeout": 1, "types": "bot_added"})
+            for event in reversed(response.get("updates") or []):
+                if event.get("update_type") != "bot_added" or not event.get("chat_id"):
+                    continue
+                candidate = int(event["chat_id"])
+                try:
+                    if matches(candidate):
+                        cid = candidate
+                        break
+                except Rejected:
+                    continue
+        except Problem as exc:
+            print("MAX — события недоступны:", exc)
+    if cid is None:
+        print("Повторно добавлять бота не нужно. Откройте https://web.max.ru в браузере.")
+        print("Выберите канал «Дзен - Свои и чужие» и скопируйте адрес из строки браузера.")
+        raw = input("Адрес https://web.max.ru/-... или числовой ID с минусом (Enter — пропустить): ")
+        cid = max_id(raw)
+        try:
+            if not matches(cid):
+                raise Problem("MAX — канал не совпал с " + expected + ". Отправка отменена.")
+        except Rejected as exc:
+            raise Problem(f"{exc}. Проверьте номер канала и права указанного выше бота.") from None
+    path.write_text(str(cid))
+    print("Канал MAX подтверждён:", cid)
     me = mx(f"/chats/{cid}/members/me")
     if not {"write", "post_edit_delete_message"}.intersection(me.get("permissions") or []):
         raise Problem("Выдайте боту MAX право писать посты и запустите ещё раз")
@@ -437,7 +462,7 @@ def main():
     test = sys.argv[1:] == ["test"]
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
-    print("Автопостер 14.12.3")
+    print("Автопостер 14.12.4")
     print("ТЕСТ СЕЙЧАС" if test else "ПО РАСПИСАНИЮ", "— Свои и чужие")
     with sync_playwright() as pw:
         ctx = pw.chromium.launch_persistent_context(str(HOME / "profiles" / "main"),
