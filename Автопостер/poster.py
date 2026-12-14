@@ -273,7 +273,7 @@ def max_id(raw):
     return int(match[1])
 
 
-def connect(api, platform):
+def connect(api, platform, *, test=False):
     token, bot = secret(api, platform)
     if platform == "telegram":
         def tg(endpoint, **kw):
@@ -296,9 +296,12 @@ def connect(api, platform):
     path = DATA / (MAX_KEY + "-id.txt")
     print("MAX —", CHANNEL["max"])
     print("Бот MAX:", bot.get("name") or bot.get("username") or bot.get("user_id", ""))
+    print("MAX — ID бота", bot.get("user_id"), "ник", bot.get("username") or "не указан")
+    status = None
     expected = CHANNEL["max"].rstrip("/")
 
     def matches(candidate):
+        nonlocal status
         chat = mx(f"/chats/{candidate}")
         if chat.get("type") != "channel" or int(chat.get("chat_id", candidate)) != candidate:
             return False
@@ -306,6 +309,7 @@ def connect(api, platform):
         if link != expected:
             print("MAX — у канала", chat.get("title", ""), "другая или отсутствующая публичная ссылка.")
             return False
+        status = chat.get("status")
         return True
 
     cid = None
@@ -344,11 +348,29 @@ def connect(api, platform):
             raise Problem(f"{exc}. Проверьте номер канала и права указанного выше бота.") from None
     path.write_text(str(cid))
     print("Канал MAX подтверждён:", cid)
-    me = mx(f"/chats/{cid}/members/me")
-    if not {"write", "post_edit_delete_message"}.intersection(me.get("permissions") or []):
-        raise Problem("Выдайте боту MAX право писать посты и запустите ещё раз")
+    print("MAX — статус участия бота:", status or "не указан")
+    if status in ("removed", "left", "closed"):
+        raise Problem("Бот не активен в этом канале. Сверьте его ник в списке администраторов.")
+    denied = False
+    try:
+        me = mx(f"/chats/{cid}/members/me")
+    except Rejected as exc:
+        print("MAX — проверка членства /members/me:", exc)
+        if not (test and status == "active" and str(exc).startswith("HTTP 403 ") and
+                str(exc).endswith("chat.denied")):
+            raise
+        print("MAX — участник активен. Проверим право публикации при тестовой отправке.")
+    else:
+        if me.get("user_id") is not None and me["user_id"] != bot.get("user_id"):
+            raise Problem("MAX — ID участника и бота различаются")
+        if not {"write", "post_edit_delete_message"}.intersection(me.get("permissions") or []):
+            raise Problem("Выдайте боту MAX право писать посты и запустите ещё раз")
+        print("MAX — право публикации подтверждено")
 
     def send(text, photo):
+        nonlocal denied
+        if denied:
+            raise BeforePost("MAX уже отказал в публикации. Повторный запрос отменён.")
         print("MAX — загрузка обложки")
         try:
             url = mx("/uploads?type=image", method="POST")["url"]
@@ -361,8 +383,14 @@ def connect(api, platform):
             raise BeforePost("Ошибка обложки — " + error(exc)) from None
         print("MAX — обложка загружена, отправляю пост")
         time.sleep(3)
-        result = mx(f"/messages?chat_id={cid}", method="POST", data={
-            "text": text, "attachments": [{"type": "image", "payload": {"token": image}}]})
+        try:
+            result = mx(f"/messages?chat_id={cid}", method="POST", data={
+                "text": text, "attachments": [{"type": "image", "payload": {"token": image}}]})
+        except Rejected as exc:
+            if str(exc).startswith("HTTP 403 "):
+                denied = True
+                print("MAX — отказ именно при отправке поста /messages. Проверьте право писать посты.")
+            raise
         return result["message"]["body"]["mid"]
     return send
 
@@ -501,7 +529,7 @@ def main():
     test = sys.argv[1:] == ["test"]
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
-    print("Автопостер 14.12.5")
+    print("Автопостер 14.12.6")
     print("ТЕСТ СЕЙЧАС" if test else "ПО РАСПИСАНИЮ", "— Свои и чужие")
     with sqlite3.connect(DATA / "posts.db") as db:
         history(db)
@@ -518,8 +546,8 @@ def main():
     with sqlite3.connect(DATA / "posts.db") as db:
         for name in ("telegram", "max"):
             try:
-                senders[name] = connect(api, name)
-                print(name, "права подтверждены")
+                senders[name] = connect(api, name, test=test)
+                print(name, "подключение выполнено")
             except Exception as exc:
                 print(name, error(exc))
                 continue

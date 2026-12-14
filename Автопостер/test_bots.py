@@ -75,3 +75,24 @@ class Bots(unittest.TestCase):
                     with self.assertRaises(p.Problem):
                         p.connect(api, "max")
                     self.assertFalse(list(p.DATA.iterdir()))
+
+    def test_max_denied_membership(self):
+        for status, test in [("active", True), ("active", False), ("removed", True), (None, True)]:
+            with tempfile.TemporaryDirectory() as tmp, patch.object(p, "DATA", p.Path(tmp)), patch.object(
+                    p, "secret", return_value=("fake", {"user_id": 2})), patch.object(p, "request") as req, patch.object(p.time, "sleep"):
+                (p.DATA / (p.MAX_KEY + "-id.txt")).write_text("-5")
+                refusal = p.Rejected("HTTP 403 от platform-api2.max.ru — chat.denied")
+                req.side_effect = [{"type": "channel", "link": p.CHANNEL["max"], "status": status},
+                                   refusal, {"url":"https://iu.oneme.ru/uploadImage"},
+                                   {"photos":{"1":{"token":"fake"}}}, refusal]
+                if test and status == "active":
+                    send = p.connect(None, "max", test=test)
+                    with self.assertRaises(p.Rejected):
+                        send("тест", {})
+                    with self.assertRaises(p.BeforePost):
+                        send("тест", {})
+                    self.assertEqual(req.call_count, 5)
+                else:
+                    with self.assertRaises(p.Problem):
+                        p.connect(None, "max", test=test)
+                    self.assertLessEqual(req.call_count, 2)
