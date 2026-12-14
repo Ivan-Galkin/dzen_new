@@ -272,13 +272,14 @@ def max_id(raw):
     return int(match[1])
 
 
-def connect(api, platform, *, test=False, credentials=None):
+def connect(api, platform, *, test=False, credentials=None, destination=None):
     token, bot = credentials or secret(api, platform)
     if platform == "telegram":
         def tg(endpoint, **kw):
             return request(api, "https://api.telegram.org/bot" + token + "/" + endpoint, **kw)["result"]
-        chat = tg("getChat", params={"chat_id": CHANNEL["telegram"]})
-        if chat["type"] != "channel" or "@" + chat["username"] != CHANNEL["telegram"]:
+        target = destination or CHANNEL["telegram"]
+        chat = tg("getChat", params={"chat_id": target})
+        if chat["type"] != "channel" or target.lower() not in (str(chat["id"]), "@" + (chat.get("username") or "").lower()):
             raise Problem("Канал Telegram не совпал")
         cid = str(chat["id"])
         member = tg("getChatMember", params={"chat_id": cid, "user_id": str(bot["id"])})
@@ -292,60 +293,67 @@ def connect(api, platform, *, test=False, credentials=None):
     headers = {"Authorization": token}
     def mx(route, **kw):
         return request(api, MAX + route, headers=headers, **kw)
-    path = DATA / (MAX_KEY + "-id.txt")
-    print("MAX —", CHANNEL["max"])
-    print("Бот MAX:", bot.get("name") or bot.get("username") or bot.get("user_id", ""))
-    print("MAX — ID бота", bot.get("user_id"), "ник", bot.get("username") or "не указан")
-    status = None
-    expected = CHANNEL["max"].rstrip("/")
-
-    def matches(candidate):
-        nonlocal status
-        chat = mx(f"/chats/{candidate}")
-        if chat.get("type") != "channel" or int(chat.get("chat_id", candidate)) != candidate:
-            return False
-        link = (chat.get("link") or "").split("?")[0].rstrip("/")
-        if link != expected:
-            print("MAX — у канала", chat.get("title", ""), "другая или отсутствующая публичная ссылка.")
-            return False
+    if destination is not None:
+        cid = int(destination)
+        chat = mx(f"/chats/{cid}")
+        if chat.get("type") != "channel" or chat.get("chat_id") != cid:
+            raise Problem("Не совпадает ID канала MAX")
         status = chat.get("status")
-        return True
+    else:
+        path = DATA / (MAX_KEY + "-id.txt")
+        print("MAX —", CHANNEL["max"])
+        print("Бот MAX:", bot.get("name") or bot.get("username") or bot.get("user_id", ""))
+        print("MAX — ID бота", bot.get("user_id"), "ник", bot.get("username") or "не указан")
+        status = None
+        expected = CHANNEL["max"].rstrip("/")
 
-    cid = None
-    if path.exists():
-        saved = int(path.read_text())
-        try:
-            if matches(saved):
-                cid = saved
-        except Rejected as exc:
-            if not str(exc).startswith(("HTTP 403 ", "HTTP 404 ")):
-                raise
-    if cid is None:
-        try:
-            response = mx("/updates", params={"timeout": 1, "types": "bot_added"})
-            for event in reversed(response.get("updates") or []):
-                if event.get("update_type") != "bot_added" or not event.get("chat_id"):
-                    continue
-                candidate = int(event["chat_id"])
-                try:
-                    if matches(candidate):
-                        cid = candidate
-                        break
-                except Rejected:
-                    continue
-        except Problem as exc:
-            print("MAX — события недоступны:", exc)
-    if cid is None:
-        print("Повторно добавлять бота не нужно. Откройте https://web.max.ru в браузере.")
-        print("Выберите канал «Дзен - Свои и чужие» и скопируйте адрес из строки браузера.")
-        raw = input("Адрес https://web.max.ru/-... или числовой ID с минусом (Enter — пропустить): ")
-        cid = max_id(raw)
-        try:
-            if not matches(cid):
-                raise Problem("MAX — канал не совпал с " + expected + ". Отправка отменена.")
-        except Rejected as exc:
-            raise Problem(f"{exc}. Проверьте номер канала и права указанного выше бота.") from None
-    path.write_text(str(cid))
+        def matches(candidate):
+            nonlocal status
+            chat = mx(f"/chats/{candidate}")
+            if chat.get("type") != "channel" or int(chat.get("chat_id", candidate)) != candidate:
+                return False
+            link = (chat.get("link") or "").split("?")[0].rstrip("/")
+            if link != expected:
+                print("MAX — у канала", chat.get("title", ""), "другая или отсутствующая публичная ссылка.")
+                return False
+            status = chat.get("status")
+            return True
+
+        cid = None
+        if path.exists():
+            saved = int(path.read_text())
+            try:
+                if matches(saved):
+                    cid = saved
+            except Rejected as exc:
+                if not str(exc).startswith(("HTTP 403 ", "HTTP 404 ")):
+                    raise
+        if cid is None:
+            try:
+                response = mx("/updates", params={"timeout": 1, "types": "bot_added"})
+                for event in reversed(response.get("updates") or []):
+                    if event.get("update_type") != "bot_added" or not event.get("chat_id"):
+                        continue
+                    candidate = int(event["chat_id"])
+                    try:
+                        if matches(candidate):
+                            cid = candidate
+                            break
+                    except Rejected:
+                        continue
+            except Problem as exc:
+                print("MAX — события недоступны:", exc)
+        if cid is None:
+            print("Повторно добавлять бота не нужно. Откройте https://web.max.ru в браузере.")
+            print("Выберите канал «Дзен - Свои и чужие» и скопируйте адрес из строки браузера.")
+            raw = input("Адрес https://web.max.ru/-... или числовой ID с минусом (Enter — пропустить): ")
+            cid = max_id(raw)
+            try:
+                if not matches(cid):
+                    raise Problem("MAX — канал не совпал с " + expected + ". Отправка отменена.")
+            except Rejected as exc:
+                raise Problem(f"{exc}. Проверьте номер канала и права указанного выше бота.") from None
+        path.write_text(str(cid))
     print("Канал MAX подтверждён:", cid)
     print("MAX — статус участия бота:", status or "не указан")
     if status in ("removed", "left", "closed"):
@@ -414,6 +422,10 @@ ROW = r"""a => {
 
 
 def scheduled(text, now):
+    relative = re.search(r"(?i)\b(сегодня|завтра)\s*,?\s*(\d{1,2}):(\d{2})", text)
+    if relative:
+        date = now + timedelta(days=int(relative[1].lower() == "завтра"))
+        return date.replace(hour=int(relative[2]), minute=int(relative[3]), second=0, microsecond=0)
     match = re.search(r"(\d{1,2})\s+([а-яё]{3})[а-яё.]*\s+(\d{1,2}):(\d{2})", text.lower())
     if not match:
         raise Problem("Не найдена дата выхода")
@@ -423,22 +435,31 @@ def scheduled(text, now):
     return datetime(year, month, int(d), int(h), int(minute), tzinfo=MSK)
 
 
-def collect(ctx, test):
+def collect(ctx, test, channel=None):
     from PIL import Image
     page = ctx.new_page()
-    base = CHANNEL["pending"]
+    name, folder, slug = channel or ("Свои и чужие", "Рассказы", "svoi_i_chuzhie")
+    base = f"https://dzen.ru/profile/editor/{slug}/publications?state=pending"
     page.goto(base, wait_until="domcontentloaded", timeout=60000)
-    page.get_by_text("Свои и чужие", exact=True).filter(visible=True).first.wait_for(timeout=30000)
+    page.get_by_text(re.compile("^" + re.escape(name) + r"(?:\.|\s*[|]\s*.+)?$", re.I)).filter(visible=True).first.wait_for(timeout=30000)
     page.wait_for_function(r"() => /Ожидают публикации\s*\d+/.test(document.body.innerText)", timeout=30000)
     count = int(re.search(r"Ожидают публикации\s*(\d+)", page.inner_text("body"))[1])
+    if channel and not count:
+        return {}
     if not count:
         raise Problem("В Студии нет ожидающих публикаций")
     page.wait_for_timeout(1500)
     links = page.locator('a[href*="/a/"]')
     links.first.wait_for(state="attached", timeout=15000)
+    if channel:
+        for _ in range(min(count, 30)):
+            if len(set(links.evaluate_all("xs => xs.map(a => a.href.split('?')[0])"))) >= count:
+                break
+            links.last.scroll_into_view_if_needed()
+            page.wait_for_timeout(500)
     sources = []
-    for path in (ROOT / "Рассказы").rglob("Рассказ-*.md"):
-        if not re.fullmatch(r"Рассказ-\d+(?:_ГОТОВО-К-ВСТАВКЕ)?\.md", path.name):
+    for path in (ROOT / folder).glob("*.md"):
+        if not re.fullmatch(r"(?:Рассказ|Рецепт|Кухни)-\d+(?:_ГОТОВО-К-ВСТАВКЕ)?\.md", path.name):
             continue
         raw = path.read_text(encoding="utf-8-sig")
         try:
@@ -527,9 +548,19 @@ def deliver(db, jobs, senders, test):
 def main():
     DATA.mkdir(parents=True, exist_ok=True)
     test = sys.argv[1:] == ["test"]
+    if sys.argv[1:] == ["configure"]:
+        from series import configure, resolve
+        (DATA / "edit-channels").touch()
+        (DATA / "rebind").touch()
+        resolve(configure())
+        return
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
-    print("Автопостер 14.12.10")
+    print("Автопостер 14.12.11")
+    if not test:
+        from series import prepare
+        prepare()
+        return
     if test:
         print("1 — новый тест GitHub через 5 и 10 минут (два старых анонса в Telegram и MAX)")
         print("2 — немедленный локальный тест")
@@ -596,7 +627,7 @@ if __name__ == "__main__":
     try:
         sys.exit(run())
     finally:
-        if os.name == "nt" and sys.argv[1:] == ["test"]:
+        if os.name == "nt" and sys.argv[1:] in (["test"], ["plan"], ["configure"]):
             try:
                 subprocess.Popen(["notepad.exe", str(DATA / "last-run.txt")])
             except OSError:

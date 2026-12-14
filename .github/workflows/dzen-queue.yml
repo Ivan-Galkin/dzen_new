@@ -1,0 +1,49 @@
+name: Dzen queue
+run-name: Dzen queue ${{ inputs.batch || 'check' }}
+on:
+  workflow_dispatch:
+    inputs:
+      batch:
+        type: string
+        required: true
+      keys:
+        type: string
+        required: true
+  push:
+    branches: [master]
+    paths:
+      - 'Автопостер/queue_cloud.py'
+      - '.github/workflows/dzen-queue.yml'
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'Ivan-Galkin/dzen_new' && github.ref == 'refs/heads/master' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest test_queue
+        working-directory: Автопостер
+  send:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref == 'refs/heads/master'
+    strategy:
+      fail-fast: false
+      matrix:
+        key: ${{ fromJSON(inputs.keys || '[]') }}
+    environment: ${{ matrix.key }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 Автопостер/queue_cloud.py
+        env:
+          PILOT_TG: ${{ secrets.PILOT_TG }}
+          PILOT_MAX: ${{ secrets.PILOT_MAX }}
+          ARTICLE: ${{ secrets.DZEN_ARTICLE }}
+          QUEUE_KEY: ${{ matrix.key }}
