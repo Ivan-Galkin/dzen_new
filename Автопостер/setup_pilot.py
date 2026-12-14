@@ -1,4 +1,4 @@
-"""Подготовка двух публикаций на ПК владельца. Токены передаются gh только через stdin."""
+"""Разовый тест с таймерами GitHub. Секреты уже загружены."""
 import base64
 import io
 import json
@@ -8,10 +8,10 @@ import webbrowser
 import subprocess
 import time
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 from PIL import Image
 import poster as p
-from cloud_pilot import SLOTS, decode, due
+from cloud_pilot import SLOTS, decode, targets
 
 REPO = "Ivan-Galkin/dzen_new"
 FLOW = "dzen-pilot.yml"
@@ -61,65 +61,62 @@ def cli():
     return gh
 
 
-def prepare(jobs):
-    p.print("Подготовка двух заданий для GitHub Actions.")
-    if datetime.now(p.MSK) >= due(7).replace(hour=6, minute=37):
-        raise p.Problem("Время подготовки двух заданий истекло.")
-    package = {}
-    for hour, (title, url) in SLOTS.items():
-        if url not in jobs or jobs[url][1] != title:
-            raise p.Problem("Не совпала ссылка или название " + title)
-        _, _, texts, photo = jobs[url]
-        try:
-            package[f"PILOT_{hour:02}"] = encode(hour, texts, photo)
-        except ValueError:
-            raise p.Problem("Не удалось проверить текст или обложку — " + title) from None
-        p.print(f"{hour:02}:00 МСК", title)
+def arm(tomorrow):
     gh = cli()
-    api = p.build_opener(p.NoRedirect())
-    for name, platform in (("PILOT_TG", "telegram"), ("PILOT_MAX", "max")):
-        value, bot = p.secret(api, platform)
-        if platform == "max" and bot.get("user_id") != 638333753:
-            raise p.Problem("Не совпал ID бота MAX")
-        package[name] = value
-
-    def run(*args, data=None):
-        step = " ".join(args[:2])
-        try:
-            result = subprocess.run([gh, *args, "--repo", REPO], input=data, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, timeout=50)
-        except subprocess.TimeoutExpired:
-            raise p.Problem("GitHub не ответил за 50 секунд — " + step) from None
+    def api(path, *args):
+        result = subprocess.run([gh, "api", "repos/" + REPO + "/" + path, *args],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45)
         if result.returncode:
-            reason = result.stderr.lower()
-            hint = "Проверьте подключение и вход в GitHub CLI."
-            if b"403" in reason or b"permission" in reason:
-                hint = "У аккаунта нет нужных прав на Actions или Secrets."
-            elif b"404" in reason:
-                hint = "Проверьте доступ к репозиторию и наличие workflow."
-            elif b"unknown flag" in reason:
-                hint = "Обновите GitHub CLI на https://cli.github.com."
-            raise p.Problem(f"Ошибка gh {step} (код {result.returncode}). {hint}")
-        return result.stdout.decode().strip()
+            raise p.Problem("GitHub отклонил запрос " + path + ". Проверьте права на Actions и Environments.")
+        return json.loads(result.stdout) if result.stdout.strip() else {}
 
     def runs():
-        return json.loads(run("run", "list", "--workflow", FLOW, "--event", "workflow_dispatch",
-                              "--limit", "5", "--json", "databaseId,conclusion,url"))
+        return api("actions/workflows/" + FLOW + "/runs?event=workflow_dispatch&per_page=30")["workflow_runs"]
 
-    p.print("Проверяю доступ к GitHub Actions.")
-    previous = {r["databaseId"] for r in runs()}
-    for key, value in package.items():
-        run("secret", "set", key, data=value.encode())
-        p.print("Сохранено в Actions Secrets:", key)
-    run("workflow", "run", FLOW, "--ref", "master")
-    p.print("Проверяю доступ с GitHub. Новых постов сейчас не будет.")
+    for r in runs():
+        if r["display_title"].startswith("Dzen pilot ") and r["display_title"] != "Dzen pilot check":
+            if r["status"] == "completed" and r["conclusion"] != "success":
+                jobs = api("actions/runs/" + str(r["id"]) + "/jobs")["jobs"]
+                if any(j["name"].startswith("send") and j["conclusion"] != "skipped" and j.get("steps") for j in jobs):
+                    raise p.Problem("Возможна частичная отправка. Проверьте журнал " + r["html_url"])
+            if r["status"] != "completed" or r["conclusion"] == "success":
+                raise p.Problem("Уже есть активный или успешный тест. " + r["html_url"])
+    now = datetime.now(p.MSK)
+    if tomorrow:
+        start = (now + timedelta(days=1)).replace(hour=7, minute=0, second=0, microsecond=0)
+        delta = 10800
+    else:
+        start = now + timedelta(minutes=5)
+        delta = 300
+    batch = f"{int(start.timestamp())}-{int(start.timestamp())+delta}"
+    expected = {}
+    for hour, stamp in targets(batch).items():
+        name = f"dzen-pilot-{batch}-{hour:02}"
+        minutes = max(1, int((stamp-now.timestamp()+1)//60))
+        result = api("environments/"+name, "-X", "PUT", "-F", f"wait_timer={minutes}")
+        if not any(rule.get("wait_timer") == minutes for rule in result.get("protection_rules", [])):
+            raise p.Problem("GitHub не подтвердил таймер. Отправка не запущена.")
+        expected[name] = minutes
+        p.print(SLOTS[hour][0], datetime.fromtimestamp(stamp, p.MSK).strftime("%d.%m %H:%M МСК"))
+    p.print("Запускаю проверку ботов и оба таймера.")
+    api("actions/workflows/"+FLOW+"/dispatches", "-f", "ref=master", "-f", "inputs[batch]="+batch)
+    link = "https://github.com/"+REPO+"/actions"
+    run_id = None
     for _ in range(45):
-        time.sleep(5)
-        recent = [r for r in runs() if r["databaseId"] not in previous]
-        if recent and recent[0]["conclusion"]:
-            p.print(recent[0]["url"])
-            if recent[0]["conclusion"] == "success":
-                p.print("GitHub проверил оба подключения. ПК можно выключить.")
-                return
-            raise p.Problem("GitHub не подтвердил готовность. Пришлите ссылку на запуск.")
-    raise p.Problem("Проверка ещё не завершена. Посмотрите вкладку Actions → Dzen pilot.")
+        time.sleep(4)
+        if not run_id:
+            run = next((r for r in runs() if r["display_title"] == "Dzen pilot "+batch), None)
+            if not run:
+                continue
+            run_id = run["id"]
+            link = run["html_url"]
+            p.print(link)
+        base = f"actions/runs/{run_id}"
+        if api(base)["status"] == "completed":
+            raise p.Problem("Проверка завершилась до подтверждения таймеров. " + link)
+        pending = api(base+"/pending_deployments")
+        confirmed = {d["environment"]["name"]:d["wait_timer"] for d in pending if d.get("wait_timer_started_at")}
+        if confirmed == expected:
+            p.print("GitHub подтвердил оба таймера. Можно выключить ПК.")
+            return
+    raise p.Problem("Нет подтверждения таймеров. Не повторяйте запуск, проверьте " + link)

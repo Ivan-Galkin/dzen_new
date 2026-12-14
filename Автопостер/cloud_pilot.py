@@ -1,4 +1,4 @@
-"""One dated pilot. Manual workflow runs only check credentials, rights and payloads."""
+"""Manual checks never send. Only explicitly armed timer jobs can deliver."""
 import base64
 import json
 import os
@@ -17,11 +17,11 @@ SLOTS = {
     10: ("Телеграмма на развод", "https://dzen.ru/a/ax70KIWKxS2UpTKP"),
 }
 CID = -82368512037438
-CRONS = {"37 3 14 12 *": 7, "37 6 14 12 *": 10}
-
-
-def due(hour):
-    return datetime(2026, 12, 14, hour, tzinfo=p.MSK)
+def targets(batch):
+    first, second = map(int, batch.split("-"))
+    if second - first not in (300, 10800):
+        raise p.Problem("Некорректные интервалы")
+    return {7: first, 10: second}
 
 
 def decode(hour, value):
@@ -70,14 +70,14 @@ def sender(api, platform):
 
 
 def run():
-    cron = os.getenv("EVENT_CRON", "")
-    check = os.environ["GITHUB_EVENT_NAME"] in ("workflow_dispatch", "push")
+    check = not os.getenv("PILOT_SLOT")
     if not check:
-        if os.environ["GITHUB_EVENT_NAME"] != "schedule":
-            raise ValueError()
-        hour = CRONS[cron]
-        delay = (due(hour) - datetime.now(p.MSK)).total_seconds()
-        if delay > 1500 or delay < -3600:
+        if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch" or os.getenv("GITHUB_RUN_ATTEMPT") != "1":
+            raise p.Problem("Отправка заблокирована")
+        hour = int(os.environ["PILOT_SLOT"])
+        target = targets(os.environ["PILOT_BATCH"])[hour]
+        delay = target - time.time()
+        if delay > 90 or delay < -3600:
             raise p.Problem("Вне окна теста. Отправки нет.")
         obj, photo = decode(hour, os.environ[f"PILOT_{hour:02}"])
         time.sleep(max(0, delay))
