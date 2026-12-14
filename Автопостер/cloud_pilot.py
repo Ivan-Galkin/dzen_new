@@ -3,6 +3,10 @@ import base64
 import json
 import os
 import sys
+import ssl
+import hashlib
+from pathlib import Path
+from urllib.request import HTTPSHandler
 import time
 from datetime import datetime, timedelta
 from urllib.request import build_opener
@@ -34,8 +38,25 @@ def decode(hour, value):
     return obj, {"buffer": photo}
 
 
+def max_api():
+    # Russian Trusted Root and Sub CA, https://www.gosuslugi.ru/crt
+    certs = Path(__file__).with_name("max-ca.pem").read_text(encoding="ascii")
+    fingerprints = [
+        "d26d2d0231b7c39f92cc738512ba54103519e4405d68b5bd703e9788ca8ecf31",
+        "bbbde2103e790b999ec62bd03cf625a5a2e7c316e10afe6a490eedead8b3fd9b",
+    ]
+    end = "-----END CERTIFICATE-----"
+    parts = [part.strip()+end for part in certs.split(end) if part.strip()]
+    if [hashlib.sha256(ssl.PEM_cert_to_DER_cert(x)).hexdigest() for x in parts] != fingerprints:
+        raise p.Problem("Неверный отпечаток сертификата MAX")
+    context = ssl.create_default_context()
+    context.load_verify_locations(cadata=certs)
+    return build_opener(p.NoRedirect(), HTTPSHandler(context=context))
+
+
 def sender(api, platform):
     if platform == "max":
+        api = max_api()
         token = os.environ["PILOT_MAX"]
         bot = p.request(api, p.MAX + "/me", headers={"Authorization": token})
         if bot["user_id"] != 638333753:
@@ -50,7 +71,7 @@ def sender(api, platform):
 
 def run():
     cron = os.getenv("EVENT_CRON", "")
-    check = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+    check = os.environ["GITHUB_EVENT_NAME"] in ("workflow_dispatch", "push")
     if not check:
         if os.environ["GITHUB_EVENT_NAME"] != "schedule":
             raise ValueError()
