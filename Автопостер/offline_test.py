@@ -1,3 +1,4 @@
+from PIL import Image
 import poster as p
 from unittest.mock import Mock
 from tempfile import TemporaryDirectory
@@ -21,7 +22,7 @@ def test():
         page.locator.return_value.all.return_value = links
         def get(src, **kw):
             buf = p.io.BytesIO()
-            p.Image.new('RGB',(100+int(src[-1]),100)).save(buf,'PNG')
+            Image.new('RGB',(100+int(src[-1]),100)).save(buf,'PNG')
             response = Mock(ok=True)
             response.body.return_value = buf.getvalue()
             return response
@@ -32,7 +33,7 @@ def test():
         def send(text,image):
             n=int(text[-1])
             assert text.startswith(sorted(p.TEST)[n])
-            assert 'номер '+str(n) in text and p.Image.open(p.io.BytesIO(image['buffer'])).width==100+n
+            assert 'номер '+str(n) in text and Image.open(p.io.BytesIO(image['buffer'])).width==100+n
             assert len(text) in (4000,1024)
             sent.append(text)
             return len(sent)

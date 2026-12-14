@@ -529,8 +529,16 @@ def main():
     test = sys.argv[1:] == ["test"]
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
-    print("Автопостер 14.12.7")
-    print("ТЕСТ СЕЙЧАС" if test else "ПО РАСПИСАНИЮ", "— Свои и чужие")
+    print("Автопостер 14.12.8")
+    cloud = False
+    if test and datetime.now(MSK).date().isoformat() == "2026-12-14":
+        print("1 — подготовить 07:00 и 10:00 МСК в GitHub Actions (оба токена и посты в Secrets)")
+        print("2 — тест с немедленной публикацией с этого компьютера")
+        choice = input("Выберите 1 или 2, затем Enter: ").strip()
+        if choice not in ("1", "2"):
+            raise Problem("Запуск отменён")
+        cloud = choice == "1"
+    print("GitHub Actions" if cloud else ("ТЕСТ СЕЙЧАС" if test else "ПО РАСПИСАНИЮ"), "— Свои и чужие")
     with sqlite3.connect(DATA / "posts.db") as db:
         history(db)
     from playwright.sync_api import sync_playwright
@@ -541,6 +549,10 @@ def main():
             jobs = collect(ctx, test)
         finally:
             ctx.close()
+    if cloud:
+        from setup_pilot import prepare
+        prepare(jobs)
+        return
     # Системные сертификаты Windows. Заголовки и токены не пересылаем при редиректе.
     api = build_opener(NoRedirect())
     senders = {}
