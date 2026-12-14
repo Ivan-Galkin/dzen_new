@@ -1,5 +1,7 @@
 """Windows. Первая пара каналов — Свои и чужие."""
 import io
+import builtins
+import subprocess
 import json
 import ssl
 import socket
@@ -30,7 +32,26 @@ MAX = "https://platform-api2.max.ru"
 MONTHS = "янв фев мар апр май июн июл авг сен окт ноя дек".split()
 
 
+REPORT = None
+
+
+def print(*args):
+    if REPORT is not None:
+        builtins.print(*args, file=REPORT, flush=True)
+    builtins.print(*args, flush=True)
+
+
+def history(db):
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sent'").fetchone():
+        for url, status in db.execute("SELECT url,status FROM sent WHERE platform=? ORDER BY rowid DESC LIMIT 6", (MAX_KEY,)):
+            print("Журнал MAX —", url, status)
+
+
 class Problem(Exception):
+    pass
+
+
+class BeforePost(Problem):
     pass
 
 
@@ -69,7 +90,15 @@ def request(api, url, *, method="GET", params=None, headers=None, data=None, mul
         with api.open(Request(url, body, headers, method=method), timeout=35) as response:
             return json.load(response)
     except HTTPError as exc:
-        raise Rejected(f"HTTP {exc.code} от {host}") from None
+        code = ""
+        if host == "platform-api2.max.ru":
+            try:
+                candidate = json.loads(exc.read(8192)).get("code", "")
+                if re.fullmatch(r"[a-z][a-z._]{1,55}", candidate):
+                    code = " — " + candidate
+            except Exception:
+                pass
+        raise Rejected(f"HTTP {exc.code} от {host}{code}") from None
     except Exception as exc:
         cause = getattr(exc, "reason", exc)
         if isinstance(cause, ssl.SSLCertVerificationError):
@@ -320,12 +349,17 @@ def connect(api, platform):
         raise Problem("Выдайте боту MAX право писать посты и запустите ещё раз")
 
     def send(text, photo):
-        url = mx("/uploads?type=image", method="POST")["url"]
-        parsed = urlsplit(url)
-        if parsed.scheme != "https" or not (parsed.hostname or "").endswith((".max.ru", ".oneme.ru")):
-            raise Problem("Неизвестный адрес загрузки обложки")
-        photos = request(api, url, headers=headers, method="POST", multipart={"data": photo})["photos"]
-        image = next(iter(photos.values()))["token"]
+        print("MAX — загрузка обложки")
+        try:
+            url = mx("/uploads?type=image", method="POST")["url"]
+            parsed = urlsplit(url)
+            if parsed.scheme != "https" or not (parsed.hostname or "").endswith((".max.ru", ".oneme.ru")):
+                raise Problem("Неизвестный адрес загрузки обложки")
+            photos = request(api, url, headers=headers, method="POST", multipart={"data": photo})["photos"]
+            image = next(iter(photos.values()))["token"]
+        except Exception as exc:
+            raise BeforePost("Ошибка обложки — " + error(exc)) from None
+        print("MAX — обложка загружена, отправляю пост")
         time.sleep(3)
         result = mx(f"/messages?chat_id={cid}", method="POST", data={
             "text": text, "attachments": [{"type": "image", "payload": {"token": image}}]})
@@ -441,6 +475,11 @@ def deliver(db, jobs, senders, test):
                     continue
             try:
                 mid = send(texts[platform], {"name": "cover.jpg", "mimeType": "image/jpeg", "buffer": image})
+            except BeforePost as exc:
+                with db:
+                    db.execute("DELETE FROM sent WHERE url=? AND platform=?", key)
+                print(platform, title, exc, "— пост не отправлялся")
+                continue
             except Rejected as exc:
                 if str(exc).startswith(("HTTP 400 ", "HTTP 401 ", "HTTP 403 ", "HTTP 404 ", "HTTP 429 ")):
                     with db:
@@ -462,8 +501,10 @@ def main():
     test = sys.argv[1:] == ["test"]
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
-    print("Автопостер 14.12.4")
+    print("Автопостер 14.12.5")
     print("ТЕСТ СЕЙЧАС" if test else "ПО РАСПИСАНИЮ", "— Свои и чужие")
+    with sqlite3.connect(DATA / "posts.db") as db:
+        history(db)
     with sync_playwright() as pw:
         ctx = pw.chromium.launch_persistent_context(str(HOME / "profiles" / "main"),
             headless=False, timezone_id="Europe/Moscow")
@@ -490,9 +531,31 @@ def main():
             deliver(db, jobs, senders, False)
 
 
+def run():
+    global REPORT
+    DATA.mkdir(parents=True, exist_ok=True)
+    path = DATA / "last-run.txt"
+    with path.open("w", encoding="utf-8-sig") as report:
+        REPORT = report
+        try:
+            print("Запуск по Москве", datetime.now(MSK).strftime("%d.%m.%Y %H:%M:%S"))
+            print("Отчёт", path)
+            main()
+            print("Проверка завершена. Результаты отправки указаны выше.")
+            return 0
+        except Exception as exc:
+            print("Остановка:", error(exc))
+            return 1
+        finally:
+            REPORT = None
+
+
 if __name__ == "__main__":
     try:
-        main()
-    except Exception as exc:
-        print("Остановка:", error(exc))
-        sys.exit(1)
+        sys.exit(run())
+    finally:
+        if os.name == "nt" and sys.argv[1:] == ["test"]:
+            try:
+                subprocess.Popen(["notepad.exe", str(DATA / "last-run.txt")])
+            except OSError:
+                print("Откройте отчёт вручную", DATA / "last-run.txt")
