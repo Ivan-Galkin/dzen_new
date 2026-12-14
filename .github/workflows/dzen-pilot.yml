@@ -1,0 +1,25 @@
+name: Dzen pilot 14 Dec 2026
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 3 14 12 *'
+    - cron: '37 6 14 12 *'
+permissions:
+  contents: read
+jobs:
+  pilot:
+    if: github.repository == 'Ivan-Galkin/dzen_new' && github.ref == 'refs/heads/master' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify connections or deliver one scheduled story
+        env:
+          EVENT_CRON: ${{ github.event.schedule }}
+          PILOT_MAX: ${{ secrets.PILOT_MAX }}
+          PILOT_TG: ${{ secrets.PILOT_TG }}
+          PILOT_07: ${{ secrets.PILOT_07 }}
+          PILOT_10: ${{ secrets.PILOT_10 }}
+        run: python3 Автопостер/cloud_pilot.py

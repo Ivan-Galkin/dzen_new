@@ -18,8 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from PIL import Image
-from playwright.sync_api import sync_playwright
+
 from preview import CHANNEL, previews, parse
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -273,8 +272,8 @@ def max_id(raw):
     return int(match[1])
 
 
-def connect(api, platform, *, test=False):
-    token, bot = secret(api, platform)
+def connect(api, platform, *, test=False, credentials=None):
+    token, bot = credentials or secret(api, platform)
     if platform == "telegram":
         def tg(endpoint, **kw):
             return request(api, "https://api.telegram.org/bot" + token + "/" + endpoint, **kw)["result"]
@@ -425,6 +424,7 @@ def scheduled(text, now):
 
 
 def collect(ctx, test):
+    from PIL import Image
     page = ctx.new_page()
     base = CHANNEL["pending"]
     page.goto(base, wait_until="domcontentloaded", timeout=60000)
@@ -529,10 +529,11 @@ def main():
     test = sys.argv[1:] == ["test"]
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
-    print("Автопостер 14.12.6")
+    print("Автопостер 14.12.7")
     print("ТЕСТ СЕЙЧАС" if test else "ПО РАСПИСАНИЮ", "— Свои и чужие")
     with sqlite3.connect(DATA / "posts.db") as db:
         history(db)
+    from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         ctx = pw.chromium.launch_persistent_context(str(HOME / "profiles" / "main"),
             headless=False, timezone_id="Europe/Moscow")
