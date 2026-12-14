@@ -529,7 +529,7 @@ def main():
     test = sys.argv[1:] == ["test"]
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
-    print("Автопостер 14.12.8")
+    print("Автопостер 14.12.9")
     cloud = False
     if test and datetime.now(MSK).date().isoformat() == "2026-12-14":
         print("1 — подготовить 07:00 и 10:00 МСК в GitHub Actions (оба токена и посты в Secrets)")
@@ -592,6 +592,8 @@ def run():
 
 
 if __name__ == "__main__":
+    # setup_pilot and cloud_pilot must share this report stream and exception class.
+    sys.modules["poster"] = sys.modules[__name__]
     try:
         sys.exit(run())
     finally:

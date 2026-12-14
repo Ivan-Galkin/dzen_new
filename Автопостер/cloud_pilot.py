@@ -56,7 +56,7 @@ def run():
             raise ValueError()
         hour = CRONS[cron]
         delay = (due(hour) - datetime.now(p.MSK)).total_seconds()
-        if delay > 1500 or delay < -1800:
+        if delay > 1500 or delay < -3600:
             raise p.Problem("Вне окна теста. Отправки нет.")
         obj, photo = decode(hour, os.environ[f"PILOT_{hour:02}"])
         time.sleep(max(0, delay))

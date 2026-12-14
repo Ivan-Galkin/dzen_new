@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shutil
+import webbrowser
 import subprocess
 import time
 from pathlib import Path
@@ -35,22 +36,33 @@ def cli():
     def find():
         path = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "GitHub CLI" / "gh.exe"
         return shutil.which("gh") or (str(path) if path.exists() else None)
+    p.print("Проверяю наличие GitHub CLI.")
     gh = find()
     if not gh and shutil.which("winget"):
-        if input("Установить GitHub CLI через winget? 1 — да, Enter — отмена: ").strip() == "1":
-            subprocess.run(["winget", "install", "--id", "GitHub.cli", "--exact", "--source", "winget"], check=True)
+        p.print("GitHub CLI не найден. Для установки через winget введите 1 и нажмите Enter.")
+        if input("1 — установить, Enter — отмена: ").strip() == "1":
+            result = subprocess.run(["winget", "install", "--id", "GitHub.cli", "--exact", "--source", "winget"])
+            p.print("Код выхода winget:", result.returncode)
             gh = find()
+        else:
+            raise p.Problem("Установка GitHub CLI отменена. Для продолжения выберите 1 и при запросе установки снова 1.")
     if not gh:
+        webbrowser.open("https://cli.github.com/")
+        p.print("Нажмите Download for Windows, установите программу и заново откройте Тест_сейчас.bat.")
         raise p.Problem("Установите GitHub CLI с https://cli.github.com и повторите запуск")
+    p.print("GitHub CLI найден. Проверяю вход в GitHub.")
     if subprocess.run([gh, "auth", "status", "--hostname", "github.com"],
                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
         p.print("Войдите в GitHub как Ivan-Galkin в открывшемся браузере.")
-        subprocess.run([gh, "auth", "login", "--hostname", "github.com", "--web",
-                        "--git-protocol", "https", "--skip-ssh-key"], check=True)
+        result = subprocess.run([gh, "auth", "login", "--hostname", "github.com", "--web",
+                                 "--git-protocol", "https"])
+        if result.returncode:
+            raise p.Problem("Вход в GitHub CLI не завершён. Проверьте авторизацию в браузере.")
     return gh
 
 
 def prepare(jobs):
+    p.print("Подготовка двух заданий для GitHub Actions.")
     if datetime.now(p.MSK) >= due(7).replace(hour=6, minute=37):
         raise p.Problem("Время подготовки двух заданий истекло.")
     package = {}
@@ -58,7 +70,10 @@ def prepare(jobs):
         if url not in jobs or jobs[url][1] != title:
             raise p.Problem("Не совпала ссылка или название " + title)
         _, _, texts, photo = jobs[url]
-        package[f"PILOT_{hour:02}"] = encode(hour, texts, photo)
+        try:
+            package[f"PILOT_{hour:02}"] = encode(hour, texts, photo)
+        except ValueError:
+            raise p.Problem("Не удалось проверить текст или обложку — " + title) from None
         p.print(f"{hour:02}:00 МСК", title)
     gh = cli()
     api = p.build_opener(p.NoRedirect())
@@ -69,13 +84,29 @@ def prepare(jobs):
         package[name] = value
 
     def run(*args, data=None):
-        return subprocess.run([gh, *args, "--repo", REPO], input=data, stdout=subprocess.PIPE,
-                              check=True, timeout=50).stdout.decode().strip()
+        step = " ".join(args[:2])
+        try:
+            result = subprocess.run([gh, *args, "--repo", REPO], input=data, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, timeout=50)
+        except subprocess.TimeoutExpired:
+            raise p.Problem("GitHub не ответил за 50 секунд — " + step) from None
+        if result.returncode:
+            reason = result.stderr.lower()
+            hint = "Проверьте подключение и вход в GitHub CLI."
+            if b"403" in reason or b"permission" in reason:
+                hint = "У аккаунта нет нужных прав на Actions или Secrets."
+            elif b"404" in reason:
+                hint = "Проверьте доступ к репозиторию и наличие workflow."
+            elif b"unknown flag" in reason:
+                hint = "Обновите GitHub CLI на https://cli.github.com."
+            raise p.Problem(f"Ошибка gh {step} (код {result.returncode}). {hint}")
+        return result.stdout.decode().strip()
 
     def runs():
         return json.loads(run("run", "list", "--workflow", FLOW, "--event", "workflow_dispatch",
                               "--limit", "5", "--json", "databaseId,conclusion,url"))
 
+    p.print("Проверяю доступ к GitHub Actions.")
     previous = {r["databaseId"] for r in runs()}
     for key, value in package.items():
         run("secret", "set", key, data=value.encode())

@@ -33,3 +33,18 @@ class Pilot(unittest.TestCase):
                 sleep.assert_called_once_with(1380)
                 self.assertEqual(send.call_count, 2)
                 self.assertTrue(send.call_args.args[0].endswith(c.SLOTS[h][1]))
+
+    def test_delay(self):
+        self.env.update(GITHUB_EVENT_NAME="schedule", EVENT_CRON="37 3 14 12 *")
+        for minutes in (45, 60, 61):
+            send = Mock(return_value="ok")
+            with patch.dict(c.os.environ,self.env), patch.object(c,"sender",return_value=send), patch.object(c,"datetime") as dt:
+                dt.side_effect = datetime
+                dt.now.return_value = c.due(7)+c.timedelta(minutes=minutes)
+                if minutes <= 60:
+                    self.assertEqual(c.run(), 0)
+                    self.assertEqual(send.call_count, 2)
+                else:
+                    with self.assertRaises(c.p.Problem):
+                        c.run()
+                    send.assert_not_called()
