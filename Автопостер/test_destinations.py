@@ -1,0 +1,27 @@
+from unittest import TestCase
+from unittest.mock import patch
+import destinations as d
+
+
+class Addresses(TestCase):
+    def test_all(self):
+        self.assertEqual(len(d.defaults()),7)
+        self.assertEqual(len(d.TELEGRAM),6)
+        self.assertEqual(len(d.MAX_PUBLIC),4)
+        for code in d.CHANNELS:
+            for service in ("max","telegram"):
+                chat = dict(type="channel",title="Дзен — "+d.CHANNELS[code][0])
+                if service=="max" and code in d.MAX_PUBLIC:
+                    chat["link"]="https://max.ru/"+d.MAX_PUBLIC[code]
+                if service=="telegram" and code in d.TELEGRAM:
+                    chat["username"]=d.TELEGRAM[code][1:]
+                self.assertTrue(d.matches(service,code,chat))
+                self.assertFalse(d.matches(service,code,dict(chat,type="group")))
+        self.assertFalse(d.matches("max","zzi",dict(type="channel",title="Тётя Айгуль")))
+        self.assertFalse(d.matches("telegram","aigul",dict(type="channel",title="ЖЖИ")))
+        self.assertEqual(d.tg_id("https://t.me/c/123456/7"),"-100123456")
+        with self.assertRaises(d.p.Problem):
+            d.tg_id("https://t.me/+fake")
+        with patch.object(d.p,"request",return_value={"result":[{"my_chat_member":{"chat":{
+                "id":-100123456,"type":"channel","title":"Дзен | Тетя Айгуль"}}}]}):
+            self.assertEqual(d.choose("telegram","aigul",d.discover(None,"telegram","fake")),"-100123456")

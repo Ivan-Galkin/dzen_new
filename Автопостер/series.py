@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime
 from PIL import Image
 import poster as p
+import destinations as routes_api
 from setup_pilot import cli, REPO
 from queue_cloud import CHANNELS, key, unpack
 
@@ -17,9 +18,13 @@ FLOW = "dzen-queue.yml"
 
 
 def configure():
-    data = json.loads(ROUTES.read_text(encoding="utf8")) if ROUTES.exists() else {
-        "svoi":{"telegram":"@dzen_svoi_i_chuzhie","max":"-82368512037438"}}
-    if ROUTES.exists() and not (p.DATA / "edit-channels").exists():
+    data = routes_api.defaults()
+    if ROUTES.exists():
+        saved = json.loads(ROUTES.read_text(encoding="utf8"))
+        for code in data:
+            if code in saved:
+                data[code].update(saved[code])
+    if not (p.DATA / "edit-channels").exists():
         return data
     p.print("Привязка каналов. Enter оставляет прежнее значение, минус отключает площадку.")
     for code,(name,_,_) in CHANNELS.items():
@@ -28,14 +33,18 @@ def configure():
             while True:
                 raw = input(f"{name} / {service} ({hint}) [{row.get(service,'—')}]: ").strip()
                 if raw == "-":
-                    row.pop(service,None)
+                    row[service]=""
                 elif raw:
                     if service=="telegram":
                         match = re.fullmatch(r"(?:(?:https?://)?t\.me/|@)?([A-Za-z][A-Za-z_0-9]{3,})/?",raw)
                         if match:
                             row[service]="@"+match[1]
-                        elif re.fullmatch(r"-100\d+",raw):
-                            row[service]=raw
+                        elif code=="aigul":
+                            try:
+                                row[service]=routes_api.tg_id(raw)
+                            except p.Problem as exc:
+                                p.print(str(exc))
+                                continue
                         else:
                             p.print("Укажите публичное имя или числовой ID канала Telegram.")
                             continue
@@ -65,12 +74,28 @@ def resolve(routes):
         except Exception as exc:
             p.print(service,p.error(exc))
             continue
+        found = None
         for code, row in routes.items():
             if code not in CHANNELS or not row.get(service):
                 continue
             name = CHANNELS[code][0]
+            tag=code+"-"+service
             raw = row[service]
             try:
+                if raw == routes_api.AUTO:
+                    if old.get(tag) and not (p.DATA/"rebind").exists():
+                        raw=old[tag]
+                    else:
+                        if found is None:
+                            try:
+                                found=routes_api.discover(api,service,token)
+                            except Exception as exc:
+                                p.print(service,"— события недоступны",p.error(exc))
+                                found={}
+                        raw=routes_api.choose(service,code,found)
+                        if not raw:
+                            p.print(name,service,"пропущен")
+                            continue
                 if service=="telegram":
                     chat = p.request(api,"https://api.telegram.org/bot"+token+"/getChat",params={"chat_id":raw})
                     chat=chat["result"]
@@ -83,12 +108,16 @@ def resolve(routes):
                 if code=="svoi" and ((service=="max" and dest!="-82368512037438") or
                         (service=="telegram" and chat.get("username")!="dzen_svoi_i_chuzhie")):
                     raise p.Problem("Адрес отличается от проверенного для Свои и чужие")
-                tag=code+"-"+service
+                public = code in (routes_api.TELEGRAM if service=="telegram" else routes_api.MAX_PUBLIC)
+                if public and not routes_api.matches(service,code,chat):
+                    raise p.Problem("Публичный адрес отличается от заданного владельцем")
+                if not public and not routes_api.matches(service,code,chat):
+                    raise p.Problem("Проверьте название и тип частного канала — ожидалось «"+name+"»")
                 if old.get(tag) and old[tag]!=dest and not (p.DATA/"rebind").exists():
                     raise p.Problem("Сменился ID. Перепроверьте привязку через Настроить_каналы.bat")
                 p.connect(api,service,credentials=(token,bot),destination=dest)
                 p.print(name, "→",service,chat.get("title"),dest)
-                if code!="svoi" and old.get(tag)!=dest:
+                if not public and old.get(tag)!=dest:
                     if input("1 — подтвердить эту пару, Enter — пропустить: ").strip()!="1":
                         continue
                 owners.setdefault((service,dest),[]).append(code)
@@ -190,6 +219,9 @@ def prepare():
     from playwright.sync_api import sync_playwright
     routes=configure()
     destinations,bots=resolve(routes)
+    p.print("Подключено площадок:",sum(map(len,destinations.values())),"из 14")
+    if not any(destinations.values()):
+        raise p.Problem("Нет проверенных каналов. Проверьте права ботов.")
     hub=Hub()
     # Also check existing environments when using a different PC.
     known=set()
