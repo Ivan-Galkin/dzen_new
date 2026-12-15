@@ -24,6 +24,8 @@ def configure():
         for code in data:
             if code in saved:
                 data[code].update(saved[code])
+                if code in routes_api.TELEGRAM and data[code].get("telegram") == routes_api.AUTO:
+                    data[code]["telegram"] = routes_api.TELEGRAM[code]
     if not (p.DATA / "edit-channels").exists():
         return data
     p.print("Привязка каналов. Enter оставляет прежнее значение, минус отключает площадку.")

@@ -10,6 +10,7 @@ TELEGRAM = {
     "barskaya": "@barskaya_volya",
     "lazurnaya": "@lazurnaya_dzen",
     "zzi": "@zzi_stories",
+    "aigul": "@aigul_dzen",
 }
 MAX_PUBLIC = {
     "svoi": "channel_dzen_svoi_i_chuzhie",
