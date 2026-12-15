@@ -1,6 +1,8 @@
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+
+HOLD_REVIEW = "Нет записи вычитчика в Вычитка.md"
 
 
 @dataclass(frozen=True)
@@ -18,6 +20,18 @@ def rows(path):
         cells = [v.strip() for v in line.strip().strip("|").split("|")]
         if line.startswith("|") and cells[0].isdigit():
             yield cells
+
+
+def reviewed(base):
+    """Вычитка.md канала: номер, с которого запись обязательна, и номера с записью.
+    Нет файла: проверки нет (старые каналы и тесты)."""
+    path = base / "Вычитка.md"
+    if not path.is_file():
+        return None, set()
+    m = re.search(r"обязательн\w* с №\s*(\d+)", path.read_text(encoding="utf-8-sig"))
+    if not m:
+        raise ValueError(f"В {base.name}/Вычитка.md не указан номер, с которого запись обязательна")
+    return int(m[1]), {int(cells[0]) for cells in rows(path)}
 
 
 def scan(root, channel):
@@ -67,4 +81,11 @@ def scan(root, channel):
         raise ValueError(f"Неизвестный источник {source}")
     if len({x.number for x in items}) != len(items) or len({x.path for x in items}) != len(items):
         raise ValueError("Повтор номера или файла в реестре")
+    if source in ("stories", "queue"):
+        start, done = reviewed(base)
+        if start is not None:
+            def unchecked(x):
+                n = int(x.number.split("-")[0])  # главы 171-1 и 171-2 идут по одной строке 171
+                return x.kind == "рассказ" and n >= start and n not in done
+            items = [replace(x, hold=x.hold or HOLD_REVIEW) if unchecked(x) else x for x in items]
     return sorted(items, key=lambda x: tuple(map(int, x.number.split("-"))))
