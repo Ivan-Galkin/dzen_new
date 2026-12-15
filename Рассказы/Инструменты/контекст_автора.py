@@ -241,6 +241,10 @@ def cmd_system(code):
     print("\n".join(lines[:secs[0][2]]).rstrip())
     for lvl, title, i, j in secs:
         if lvl == 2 and not title.startswith("Перенос в эпоху"):
+            # с 15.12.2026: общие разделы целиком, с подразделами (варианты конструктора, «Редкие»); карточки систем ниже отдельно
+            if not title.startswith("Восемь систем"):
+                nxt = [s[2] for s in secs if s[2] > i and s[0] <= 2]
+                j = nxt[0] if nxt else len(lines)
             print("\n".join(lines[i:j]).rstrip())
     cards = [s for s in secs if s[0] == 3 and s[1].split(" ")[0] == code]
     if len(cards) != 1:
