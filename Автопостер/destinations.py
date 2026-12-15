@@ -35,6 +35,12 @@ def label_matches(code, title):
     labels = [CHANNELS[code][0]]
     if code == "zzi":
         labels.append("Жизненные женские истории")
+    if code == "kuhnya":
+        labels.append("Советская кухня")
+    if code == "aigul":
+        labels.append("Айгуль")
+    if code == "lazurnaya":
+        labels.append("Лазурная")
     return any(" " + normalize(label) + " " in words for label in labels)
 
 
@@ -49,6 +55,14 @@ def matches(service, code, chat):
         link = (chat.get("link") or "").split("?")[0].rstrip("/")
         return link == "https://max.ru/" + MAX_PUBLIC[code]
     return not chat.get("is_public") and label_matches(code, chat.get("title"))
+
+
+def title_only(service, code, chat):
+    link = chat.get("link") or ""
+    return (service == "max" and code in ("kuhnya","mamenka","barskaya")
+            and chat.get("type") == "channel"
+            and (not link or link.startswith("https://max.ru/join/"))
+            and label_matches(code, chat.get("title")))
 
 
 def tg_id(value):
@@ -94,6 +108,10 @@ def choose(service, code, found):
     ids = [cid for cid,chat in found.items() if matches(service,code,chat)]
     if len(ids) == 1:
         return ids[0]
+    if not ids:
+        candidates = [cid for cid,chat in found.items() if title_only(service,code,chat)]
+        if len(candidates) == 1:
+            return candidates[0]
     name = CHANNELS[code][0]
     if service == "max":
         p.print(name, "— откройте этот канал в web.max.ru и скопируйте адрес с минусом.")

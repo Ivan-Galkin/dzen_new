@@ -109,7 +109,8 @@ def resolve(routes):
                         (service=="telegram" and chat.get("username")!="dzen_svoi_i_chuzhie")):
                     raise p.Problem("Адрес отличается от проверенного для Свои и чужие")
                 public = code in (routes_api.TELEGRAM if service=="telegram" else routes_api.MAX_PUBLIC)
-                if public and not routes_api.matches(service,code,chat):
+                by_title = routes_api.title_only(service,code,chat)
+                if public and not by_title and not routes_api.matches(service,code,chat):
                     raise p.Problem("Публичный адрес отличается от заданного владельцем")
                 if not public and not routes_api.matches(service,code,chat):
                     raise p.Problem("Проверьте название и тип частного канала — ожидалось «"+name+"»")
@@ -117,7 +118,9 @@ def resolve(routes):
                     raise p.Problem("Сменился ID. Перепроверьте привязку через Настроить_каналы.bat")
                 p.connect(api,service,credentials=(token,bot),destination=dest)
                 p.print(name, "→",service,chat.get("title"),dest)
-                if not public and old.get(tag)!=dest:
+                if (not public or by_title) and old.get(tag)!=dest:
+                    if by_title:
+                        p.print("MAX не вернул публичный адрес. Сверьте название и ID с web.max.ru.")
                     if input("1 — подтвердить эту пару, Enter — пропустить: ").strip()!="1":
                         continue
                 owners.setdefault((service,dest),[]).append(code)
@@ -222,6 +225,10 @@ def prepare():
     p.print("Подключено площадок:",sum(map(len,destinations.values())),"из 14")
     if not any(destinations.values()):
         raise p.Problem("Нет проверенных каналов. Проверьте права ботов.")
+    if sum(map(len,destinations.values())) < 14:
+        p.print("При частичном запуске пропущенные площадки не получат эти статьи при повторе.")
+        if input("1 — продолжить с подключёнными, Enter — остановить до постановки: ").strip()!="1":
+            raise p.Problem("Новые таймеры не запускались.")
     hub=Hub()
     # Also check existing environments when using a different PC.
     known=set()

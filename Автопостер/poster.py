@@ -556,7 +556,7 @@ def main():
         return
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
-    print("Автопостер 15.12.1")
+    print("Автопостер 15.12.2")
     if not test:
         from series import prepare
         prepare()

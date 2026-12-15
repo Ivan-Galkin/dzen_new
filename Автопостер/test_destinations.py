@@ -25,3 +25,10 @@ class Addresses(TestCase):
         with patch.object(d.p,"request",return_value={"result":[{"my_chat_member":{"chat":{
                 "id":-100123456,"type":"channel","title":"Дзен | Тетя Айгуль"}}}]}):
             self.assertEqual(d.choose("telegram","aigul",d.discover(None,"telegram","fake")),"-100123456")
+
+    def test_missing_link(self):
+        chat = dict(type="channel", title="Дзен | Советская кухня")
+        self.assertTrue(d.title_only("max","kuhnya",chat))
+        self.assertFalse(d.title_only("max","kuhnya",dict(chat,link="https://max.ru/other")))
+        self.assertFalse(d.title_only("max","mamenka",chat))
+        self.assertTrue(d.matches("telegram","aigul",dict(type="channel",title="Айгуль")))

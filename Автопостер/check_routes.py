@@ -25,7 +25,8 @@ def audit(service):
         if dest == d.AUTO:
             ids = [cid for cid,chat in found.items() if d.matches(service,code,chat)]
             if len(ids)!=1:
-                print("route",service,code,"manual-id")
+                candidate = any(d.title_only(service,code,c) for c in found.values())
+                print("route",service,code,"title-only" if candidate else "manual-id")
                 continue
             dest=ids[0]
         try:
