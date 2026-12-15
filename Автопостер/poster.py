@@ -86,8 +86,18 @@ def request(api, url, *, method="GET", params=None, headers=None, data=None, mul
         body = json.dumps(data, ensure_ascii=False).encode()
         headers["Content-Type"] = "application/json"
     try:
-        with api.open(Request(url, body, headers, method=method), timeout=35) as response:
-            return json.load(response)
+        # Only repeat reads. Never resend a post after an ambiguous response.
+        for attempt in range(3):
+            try:
+                with api.open(Request(url, body, headers, method=method), timeout=35) as response:
+                    return json.load(response)
+            except Exception as exc:
+                cause = getattr(exc, "reason", exc)
+                if (method != "GET" or attempt == 2 or
+                        not isinstance(cause, (ssl.SSLEOFError, ConnectionError, TimeoutError))):
+                    raise
+                print(host, "— обрыв соединения, повтор проверки", attempt+1)
+                time.sleep(2 ** attempt)
     except HTTPError as exc:
         code = ""
         if host == "platform-api2.max.ru":
@@ -414,7 +424,10 @@ ROW = r"""a => {
       let box=x.getBoundingClientRect();
       if(Math.min(box.width,box.height)<45) continue;
       let src=x.currentSrc || getComputedStyle(x).backgroundImage.match(/^url\("(.+)"\)$/)?.[1];
-      if(src) pics.push(src);
+      if(src) {
+        const variants = (x.srcset || "").split(",").map(v=>v.trim().split(/\s+/)[0]).filter(Boolean);
+        pics.push([src, ...variants]);
+      }
     }
     if(pics.length) return [text,pics[0]];
   }
@@ -433,6 +446,58 @@ def scheduled(text, now):
     month = MONTHS.index(m) + 1
     year = now.year + int(now.month == 12 and month == 1)
     return datetime(year, month, int(d), int(h), int(minute), tzinfo=MSK)
+
+
+def words(value):
+    return " ".join(re.findall(r"[a-zа-я0-9]+", value.casefold().replace("ё","е")))
+
+
+def find_source(sources, text, title):
+    snippet = words(text.partition("\n")[2])
+    matches = [(raw, start) for raw, start in sources
+               if len(words(start)) >= 30 and words(start) in snippet]
+    if len(matches) != 1:
+        raise Problem(f"{title} — совпадений начала в исходниках {len(matches)}")
+    return matches[0]
+
+
+def cover(ctx, variants):
+    from PIL import Image
+    src, *others = variants
+    root = urlsplit(src)
+    if root.scheme != "https" or not root.hostname:
+        raise Problem("Не найдена обложка")
+    candidates = []
+    if (root.hostname.endswith((".yandex.net", ".dzeninfra.ru", ".dzen.ru"))
+            and re.fullmatch(r"/get-[^/]+/[^/]+/[^/]+/[^/]+", root.path)):
+        candidates.append(root._replace(path=root.path.rsplit("/",1)[0]+"/orig").geturl())
+    candidates.extend(reversed(others[:5]))
+    candidates.append(src)
+    best = None
+    for url in dict.fromkeys(candidates):
+        if urlsplit(url).scheme != "https" or urlsplit(url).netloc != root.netloc:
+            continue
+        try:
+            res = ctx.request.get(url, timeout=15000 if url==src else 5000)
+            if not res.ok:
+                continue
+            with Image.open(io.BytesIO(res.body())) as img:
+                if img.width*img.height > 50000000 or min(img.size)<60:
+                    continue
+                if best is None or img.width > best.width:
+                    img.thumbnail((1600,1600), Image.Resampling.LANCZOS)
+                    best = img.convert("RGB")
+            if best.width >= 1280:
+                break
+        except Exception:
+            continue
+    if best is None:
+        raise Problem("Не скачалась обложка")
+    if best.width < 640:
+        print("Доступна только миниатюра", best.size)
+    buf = io.BytesIO()
+    best.save(buf, "JPEG", quality=95)
+    return buf.getvalue(), best.size
 
 
 def collect(ctx, test, channel=None):
@@ -481,25 +546,23 @@ def collect(ctx, test, channel=None):
             continue
         if page.url != base or not re.search(r"Ожидает\s+публикации", text):
             raise Problem("Не подтверждён канал или статус")
-        matches = [(raw, start) for raw, start in sources if len(start) >= 30 and start in " ".join(text.split())]
-        if len(matches) != 1:
-            raise Problem(f"{title} — совпадений начала в исходниках {len(matches)}")
-        raw, start = matches[0]
-        if urlsplit(src).scheme != "https":
-            raise Problem("Не найдена обложка " + title)
-        res = ctx.request.get(src, timeout=20000)
-        if not res.ok:
-            raise Problem("Не скачалась обложка " + title)
-        buf = io.BytesIO()
-        with Image.open(io.BytesIO(res.body())) as img:
-            img.thumbnail((1800, 1800))
-            img.convert("RGB").save(buf, "JPEG", quality=94)
-            print(title, url, img.size)
-        due = datetime.now(MSK) if test else scheduled(text, datetime.now(MSK))
-        jobs[url] = (due, title, previews(raw, title, start, url), buf.getvalue())
+        try:
+            raw, start = find_source(sources, text, title)
+            due = datetime.now(MSK) if test else scheduled(text, datetime.now(MSK))
+            captions = previews(raw, title, start, url)
+            photo, size = cover(ctx, src)
+            jobs[url] = (due, title, captions, photo)
+            print(title, url, size)
+        except (Problem, ValueError) as exc:
+            if test or not channel:
+                raise
+            print("Пропуск статьи", title, error(exc))
     if test and {j[1] for j in jobs.values()} != TEST:
         raise Problem("В ожидании не найдены оба тестовых рассказа. Отправка остановлена.")
     if len(jobs) != (2 if test else count):
+        if channel and not test and len(jobs) < count:
+            print(f"Подготовлено {len(jobs)} из {count}, проверьте пропуски выше")
+            return jobs
         raise Problem(f"Распознано {len(jobs)} строк из {count}. Отправка остановлена.")
     return jobs
 
@@ -556,7 +619,7 @@ def main():
         return
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
-    print("Автопостер 15.12.2")
+    print("Автопостер 15.12.3")
     if not test:
         from series import prepare
         prepare()

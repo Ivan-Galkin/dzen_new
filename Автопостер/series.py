@@ -146,15 +146,17 @@ def pack(code, url, job, dest, bots):
               bots={s:bots[s] for s in dest},**{s:texts[s] for s in dest})
     with Image.open(io.BytesIO(photo)) as cover:
         img=cover.convert("RGB")
-        img.thumbnail((640,360))
-        for quality in (93,85,74,62,50,38):
-            buf=io.BytesIO()
-            img.save(buf,"JPEG",quality=quality,optimize=True)
-            body["photo"]=base64.b64encode(buf.getvalue()).decode()
-            data=base64.b64encode(json.dumps(body,ensure_ascii=False).encode()).decode()
-            if len(data)<48000:
-                unpack(data,env)
-                return data
+        for width in (1440,1200,960,768,640):
+            img.thumbnail((width,width),Image.Resampling.LANCZOS)
+            for quality in (92,86,80,74,68):
+                buf=io.BytesIO()
+                img.save(buf,"JPEG",quality=quality,optimize=True)
+                body["photo"]=base64.b64encode(buf.getvalue()).decode()
+                data=base64.b64encode(json.dumps(body,ensure_ascii=False).encode()).decode()
+                if len(data)<=8*47000:
+                    unpack(data,env)
+                    p.print("Обложка к отправке",img.size,"JPEG",quality)
+                    return data
     raise p.Problem("Обложка слишком велика")
 
 
@@ -185,7 +187,9 @@ class Hub:
                 info=self.api("environments/"+env,"-X","PUT","-F",f"wait_timer={minutes}")
                 if not any(rule.get("wait_timer")==minutes for rule in info.get("protection_rules",[])):
                     raise p.Problem("Таймер не создан")
-                self.call("secret","set","DZEN_ARTICLE","--repo",REPO,"--env",env,data=data.encode())
+                for i in range(0,len(data),47000):
+                    secret="DZEN_ARTICLE" + ("_"+str(i//47000) if i else "")
+                    self.call("secret","set",secret,"--repo",REPO,"--env",env,data=data[i:i+47000].encode())
                 timers[env]=minutes
             except Exception as exc:
                 p.print("Не запланировано",title,p.error(exc))
@@ -263,7 +267,11 @@ def prepare():
                         if env in known:
                             p.print("Есть окружение GitHub, проверьте статус перед повтором",env,item[1])
                             continue
-                        data=pack(code,url,item,dest,bots)
+                        try:
+                            data=pack(code,url,item,dest,bots)
+                        except Exception as exc:
+                            p.print("Пропуск статьи",item[1],p.error(exc))
+                            continue
                         p.print(channel[0],item[0].strftime("%d.%m %H:%M МСК"),item[1],list(dest))
                         jobs[env]=(item[0].timestamp(),data,item[1])
                 except Exception as exc:

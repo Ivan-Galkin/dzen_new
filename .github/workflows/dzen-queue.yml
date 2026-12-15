@@ -55,4 +55,11 @@ jobs:
           PILOT_TG: ${{ secrets.PILOT_TG }}
           PILOT_MAX: ${{ secrets.PILOT_MAX }}
           ARTICLE: ${{ secrets.DZEN_ARTICLE }}
+          ARTICLE_1: ${{ secrets.DZEN_ARTICLE_1 }}
+          ARTICLE_2: ${{ secrets.DZEN_ARTICLE_2 }}
+          ARTICLE_3: ${{ secrets.DZEN_ARTICLE_3 }}
+          ARTICLE_4: ${{ secrets.DZEN_ARTICLE_4 }}
+          ARTICLE_5: ${{ secrets.DZEN_ARTICLE_5 }}
+          ARTICLE_6: ${{ secrets.DZEN_ARTICLE_6 }}
+          ARTICLE_7: ${{ secrets.DZEN_ARTICLE_7 }}
           QUEUE_KEY: ${{ matrix.key }}

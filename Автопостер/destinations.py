@@ -22,7 +22,7 @@ AUTO = "auto"
 
 def defaults():
     return {code: {"telegram": TELEGRAM.get(code, AUTO),
-                   "max": "-82368512037438" if code == "svoi" else AUTO}
+                   "max": "-82368512037438" if code == "svoi" else ("-82411025895998" if code == "kuhnya" else AUTO)}
             for code in CHANNELS}
 
 
@@ -67,14 +67,14 @@ def title_only(service, code, chat):
 
 def tg_id(value):
     value = value.strip()
+    m = re.fullmatch(r"(?:https://)?web[.]telegram[.]org/[ak]/#-([0-9]+)(?:_[0-9]+)?", value)
+    if m:
+        return "-" + m[1] if m[1].startswith("100") else "-100"+m[1]
     if re.fullmatch(r"-100[0-9]+", value):
         return value
-    m = re.fullmatch(r"https://t\.me/c/([0-9]+)/[0-9]+/?(?:\?.*)?", value)
+    m = re.fullmatch(r"(?:https://)?t\.me/c/([0-9]+)/(?:[0-9]+/)?[0-9]+/?(?:\?.*)?", value)
     if m:
         return "-100" + m[1]
-    m = re.fullmatch(r"https://web\.telegram\.org/[ak]/#(-100[0-9]+)", value)
-    if m:
-        return m[1]
     raise p.Problem("Нужна ссылка на сообщение t.me/c/… или ID -100…")
 
 
@@ -116,7 +116,7 @@ def choose(service, code, found):
     if service == "max":
         p.print(name, "— откройте этот канал в web.max.ru и скопируйте адрес с минусом.")
     else:
-        p.print(name, "— скопируйте ссылку на сообщение в частном канале (t.me/c/…).")
+        p.print(name, "— откройте канал в web.telegram.org и вставьте адрес с числом после #. Или скопируйте ссылку на пост (t.me/c/…), приглашение t.me/+ не подходит.")
     while True:
         raw = input(f"{service} / {name} — адрес или ID, Enter пропустить: ").strip()
         if not raw:

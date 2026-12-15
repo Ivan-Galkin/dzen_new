@@ -48,3 +48,26 @@ class Queue(unittest.TestCase):
                 hub.queue(jobs)
             self.assertEqual(set(secrets),set(jobs))
             self.assertEqual(len(list(Path(tmp).iterdir())),7)
+
+class Covers(unittest.TestCase):
+    def test_large_and_fallback(self):
+        from unittest.mock import Mock
+        src = "https://avatars.dzeninfra.ru/get-zen_doc/123/item/scale_360"
+        ctx = Mock()
+        def respond(url, timeout):
+            buf = io.BytesIO()
+            size = (1440,810) if url.endswith("/orig") else (360,201)
+            Image.effect_noise((size[0]//3,size[1]//3),35).resize(size).save(buf,"JPEG",quality=95)
+            return Mock(ok=True,body=lambda:buf.getvalue())
+        ctx.request.get.side_effect = respond
+        cover,size=p.cover(ctx,[src])
+        self.assertEqual(size,(1440,810))
+        url="https://dzen.ru/a/example"
+        data=s.pack("aigul",url,(p.datetime.now(p.MSK),"title",dict(max=url),cover),dict(max="-1"),dict(max=2))
+        self.assertTrue(47000 < len(data) <= 8*47000)
+        _,photo=unpack(data,s.key("aigul",url))
+        width,height=Image.open(io.BytesIO(photo["buffer"])).size
+        self.assertGreaterEqual(width,960)
+        self.assertEqual(width*9,height*16)
+        ctx.request.get.side_effect = [TimeoutError(),respond(src,1)]
+        self.assertEqual(p.cover(ctx,[src])[1],(360,201))

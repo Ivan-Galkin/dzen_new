@@ -20,7 +20,7 @@ class Routing(unittest.TestCase):
             with self.assertRaises(q.p.Problem):
                 q.unpack(data, name+"0")
             env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_RUN_ATTEMPT="1", QUEUE_KEY=name,
-                       ARTICLE=data, PILOT_TG="fake", PILOT_MAX="fake")
+                       ARTICLE=data[:120], ARTICLE_1=data[120:], PILOT_TG="fake", PILOT_MAX="fake")
             with patch.dict(q.os.environ,env), patch.object(q.time,"time",return_value=101), patch.object(
                     q.p,"request",side_effect=[{"user_id":1},{"result":{"id":2}}]), patch.object(
                     q.p,"connect",return_value=Mock(return_value="mock")) as connect:

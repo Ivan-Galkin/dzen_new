@@ -32,3 +32,23 @@ class Addresses(TestCase):
         self.assertFalse(d.title_only("max","kuhnya",dict(chat,link="https://max.ru/other")))
         self.assertFalse(d.title_only("max","mamenka",chat))
         self.assertTrue(d.matches("telegram","aigul",dict(type="channel",title="Айгуль")))
+
+    def test_italic_and_telegram(self):
+        self.assertEqual(d.tg_id("https://web.telegram.org/k/#-987654"),"-100987654")
+        start="*Шестнадцать лет бабка Мавра прятала бумагу, которую не"
+        row="Заголовок\n"+start[1:]+" умела прочесть."
+        self.assertEqual(d.p.find_source([("text",start)],row,"Заголовок")[0],"text")
+        with self.assertRaises(d.p.Problem):
+            d.p.find_source([("text",start)]*2,row,"Заголовок")
+
+    def test_only_retry_reads(self):
+        from unittest.mock import MagicMock
+        api=MagicMock()
+        api.open.side_effect=[d.p.ssl.SSLEOFError(),d.p.ssl.SSLEOFError(),d.p.ssl.SSLEOFError()]
+        with patch.object(d.p.time,"sleep"), self.assertRaises(d.p.Problem):
+            d.p.request(api,"https://example.org")
+        self.assertEqual(api.open.call_count,3)
+        api.open.side_effect=d.p.ssl.SSLEOFError()
+        with self.assertRaises(d.p.Problem):
+            d.p.request(api,"https://example.org",method="POST")
+        self.assertEqual(api.open.call_count,4)

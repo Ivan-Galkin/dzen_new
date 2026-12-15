@@ -46,7 +46,8 @@ def unpack(value, env):
 def deliver():
     if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch" or os.getenv("GITHUB_RUN_ATTEMPT") != "1":
         raise p.Problem("Повторная отправка отключена")
-    job, photo = unpack(os.environ["ARTICLE"], os.environ["QUEUE_KEY"])
+    payload = os.environ["ARTICLE"] + "".join(os.getenv(f"ARTICLE_{i}", "") for i in range(1,8))
+    job, photo = unpack(payload, os.environ["QUEUE_KEY"])
     delay = job["at"] - time.time()
     if delay > 100 or delay < -3600:
         raise p.Problem("Вне времени отправки")
