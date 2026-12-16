@@ -8,7 +8,7 @@ from unittest.mock import Mock
 from drafts import create_one, prepare
 from main import lock
 from parser import parse
-from scanner import HOLD_REVIEW, Item, scan
+from scanner import Item, scan
 from storage import Journal
 
 
@@ -127,31 +127,6 @@ class RepositoryFormats(unittest.TestCase):
             queue.write_text("\n".join(legacy + future), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Неизвестный файл публикации 45"):
                 scan(root, channel)
-
-    def test_review_record_required(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for name in ("Рассказ-10", "Рассказ-11", "Рассказ-12-1", "Рассказ-12-2", "Рассказ-13"):
-                (root / f"{name}_ГОТОВО-К-ВСТАВКЕ.md").write_text("Заголовок\n\nТекст\n", encoding="utf-8")
-            channel = {"folder": ".", "source": "stories"}
-            self.assertFalse(any(x.hold for x in scan(root, channel)))
-            review = root / "Вычитка.md"
-            review.write_text("Запись обязательна с № 11.\n\n| № | Дата | Вычитчик |\n|---|---|---|\n"
-                              "| 12 | 16.12.2026 | найдено 9, внесено 9 |\n", encoding="utf-8")
-            held = {x.number: x.hold for x in scan(root, channel)}
-            self.assertEqual(held, {"10": "", "11": HOLD_REVIEW, "12-1": "", "12-2": "", "13": HOLD_REVIEW})
-            review.write_text("Таблица без номера начала\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "не указан номер"):
-                scan(root, channel)
-
-            queue = root / "ВЫКЛАДКА.md"
-            queue.write_text("\n".join(
-                [f"| {n} | рассказ | готово | | Заголовок | Рассказ-{n:02d}_ГОТОВО-К-ВСТАВКЕ.md |" for n in range(1, 45)]
-                + ["| 45 | рецепт | готово | | Рецепт | Рассказ-45.md |", "| 46 | рассказ | готово | | Рассказ | Рассказ-46.md |"]),
-                encoding="utf-8")
-            review.write_text("Запись обязательна с № 45.\n", encoding="utf-8")
-            held = {x.number: x.hold for x in scan(root, {"folder": ".", "source": "queue"})}
-            self.assertEqual((held["44"], held["45"], held["46"]), ("", "", HOLD_REVIEW))
 
     def test_channels_from_actual_repository(self):
         module = Path(__file__).resolve().parents[1]

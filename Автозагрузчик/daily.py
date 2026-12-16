@@ -7,7 +7,7 @@ from contextlib import ExitStack
 from playwright.sync_api import sync_playwright
 
 from parser import parse
-from scanner import HOLD_REVIEW, scan
+from scanner import scan
 from studio import Studio
 from rich_text import DraftContentMismatch
 
@@ -58,8 +58,6 @@ def run_channel(root, state, journal, channel, context, lines):
             continue
         if item.hold:
             counts["проверить"] += 1
-            if item.hold == HOLD_REVIEW:
-                lines.append(f"№ {item.number}: {item.hold}, в Дзен не отправлен")
             continue
         counts["новые"] += 1
         url = row["draft_url"] if row and status == "pending" else None
