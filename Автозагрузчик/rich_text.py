@@ -54,46 +54,87 @@ def content_matches(body, expected):
     return body.evaluate(SIGNATURE, None) == expected
 
 
-def write_rich(page, url, article, name, resume):
-    from pilot import editors, paragraphs, click_field, draft_address
-    title, body = editors(page, url, name)
-    expected = expected_signature(body, article)
-    if not expected:
-        raise ValueError("Не удалось определить структуру статьи")
-    current = paragraphs(title)
-    if not any(paragraphs(body)):
-        if any(current) and (not resume or current != [article.title]):
-            raise DraftContentMismatch("Редактор содержит другой заголовок")
-        if not any(current):
-            click_field(page, url, 0, name)
-            page.keyboard.insert_text(article.title)
-        expect(title).to_have_text(article.title)
+def title_state(title, wanted):
+    from pilot import paragraphs
+    parts = paragraphs(title)
+    if parts == [wanted]:
+        return wanted
+    # Only accept a long, exact prefix. Never rewrite an author's title.
+    if len(parts) == 1 and 120 <= len(parts[0]) < len(wanted) and wanted.startswith(parts[0]):
+        return parts[0]
+    raise DraftContentMismatch("Заголовок отличается от исходника. Текст оставлен без изменений")
+
+
+def empty_body(body):
+    return body.evaluate("""el => {
+        const blocks = el.querySelectorAll('.public-DraftStyleDefault-block');
+        return blocks.length === 1 && !el.textContent.trim() &&
+          !el.querySelector('img,video,audio,iframe,figure,hr,table,[contenteditable=false]');
+    }""")
+
+
+def paste_body(page, url, name, article, expected, accepted):
+    from pilot import editors, click_field, draft_address, paragraphs
+    page.context.grant_permissions(["clipboard-read","clipboard-write"],origin="https://dzen.ru")
+    for attempt in range(2):
+        page.bring_to_front()
         click_field(page,url,1,name)
-        if draft_address(page.url)!=draft_address(url) or any(paragraphs(body)):
-            raise ValueError("Страница изменилась перед вставкой")
-        # A native paste runs the editor's actual HTML importer. The synthetic
-        # paste event was ignored by the live editor during the pilot.
-        page.context.grant_permissions(["clipboard-read","clipboard-write"],origin="https://dzen.ru")
-        await_clipboard = """async (el,html) => {
-            if(!el.contains(document.activeElement)) throw Error('Фокус вне текста');
+        title, body = editors(page,url,name)
+        if paragraphs(title) != [accepted] or not empty_body(body):
+            raise DraftContentMismatch("Редактор изменился перед вставкой. Повтор отменён")
+        # A native paste runs the editor's HTML importer.
+        body.evaluate("""async (el,html) => {
             const plain=new DOMParser().parseFromString(html,'text/html').body.textContent;
             await navigator.clipboard.write([new ClipboardItem({
               'text/html':new Blob([html],{type:'text/html'}),
               'text/plain':new Blob([plain],{type:'text/plain'})
             })]);
-        }"""
-        body.evaluate(await_clipboard,article.html())
-        page.keyboard.press("Control+v")
-        deadline=time.monotonic()+12
-        while not content_matches(body,expected):
-            if time.monotonic()>=deadline:
-                raise DraftContentMismatch("Редактор изменил текст или форматирование. Черновик оставлен на проверку.")
-            page.wait_for_timeout(200)
+        }""",article.html())
+        if draft_address(page.url)!=draft_address(url) or not empty_body(body) or paragraphs(title)!=[accepted]:
+            raise DraftContentMismatch("Редактор изменился до вставки")
+        if body.evaluate("el => el.contains(document.activeElement)"):
+            page.keyboard.press("Control+v")
+            deadline=time.monotonic()+12
+            while time.monotonic()<deadline:
+                if content_matches(body,expected):
+                    return
+                page.wait_for_timeout(200)
+        if not empty_body(body):
+            raise DraftContentMismatch("Редактор изменил текст или форматирование. Черновик оставлен на проверку.")
+    raise ValueError("Поле текста осталось пустым. Следующий запуск проверит этот же черновик.")
+
+
+def write_rich(page, url, article, name, resume):
+    from pilot import editors, paragraphs, click_field
+    title, body = editors(page, url, name)
+    expected = expected_signature(body, article)
+    if not expected:
+        raise ValueError("Не удалось определить структуру статьи")
+    if resume:
+        page.wait_for_timeout(1200)
+        title, body = editors(page, url, name)
+    current = paragraphs(title)
+    if empty_body(body):
+        if any(current) and not resume:
+            raise DraftContentMismatch("Редактор уже содержит заголовок")
+        if not any(current):
+            click_field(page, url, 0, name)
+            page.keyboard.insert_text(article.title)
+            expect(title).not_to_have_text("",timeout=10000)
+            page.wait_for_timeout(600)
+        accepted = title_state(title,article.title)
+        paste_body(page,url,name,article,expected,accepted)
     elif not resume or current != [article.title] or not content_matches(body,expected):
         raise DraftContentMismatch("Содержимое черновика требует сверки")
     expect(page.get_by_text(re.compile(r"^Сохранено(?:\s|$)")).filter(visible=True).first).to_be_visible(timeout=45000)
-    page.wait_for_timeout(2500)
+    page.wait_for_timeout(3000)
     page.reload(wait_until="domcontentloaded")
     title,body=editors(page,url,name)
-    if paragraphs(title)!=[article.title] or not content_matches(body,expected):
+    page.wait_for_timeout(1000)
+    if not content_matches(body,expected):
+        if empty_body(body):
+            raise ValueError("После обновления текст пуст. Повтор возможен в этом же черновике.")
         raise DraftContentMismatch("После перезагрузки текст или форматирование изменились")
+    saved = title_state(title,article.title)
+    if saved != article.title:
+        raise DraftContentMismatch(f"Текст и форматирование сохранены. Проверьте заголовок ({len(saved)} из {len(article.title)} знаков). Полный заголовок — {article.title}")

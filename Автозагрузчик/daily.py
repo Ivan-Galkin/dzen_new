@@ -50,17 +50,23 @@ def run_channel(root, state, journal, channel, context, lines):
         if item.recorded or status in ("verified", "matched"):
             counts["дубли"] += 1
             continue
-        if status == "draft_review":
+        # Earlier versions parked title-only drafts for manual review.
+        recover = (cid == "aigul" and status == "draft_review" and row["draft_url"]
+                   and row["error"] in ("Редактор содержит другой заголовок",
+                       "Редактор изменил текст или форматирование. Черновик оставлен на проверку.",
+                       "После перезагрузки текст или форматирование изменились",
+                       "Содержимое черновика требует сверки"))
+        if status == "draft_review" and not recover:
             counts["проверить"] += 1
             lines.append(f"№ {item.number}: проверьте существующий черновик {row['draft_url']}")
             continue
-        if item.number in old and status not in ("approved", "pending"):
+        if item.number in old and not recover and status not in ("approved", "pending"):
             continue
         if item.hold:
             counts["проверить"] += 1
             continue
         counts["новые"] += 1
-        url = row["draft_url"] if row and status == "pending" else None
+        url = row["draft_url"] if row and (status == "pending" or recover) else None
         stage = "чтение файла"
         try:
             article = parse(item.path.read_text(encoding="utf-8-sig"), keep_prompts=True)
@@ -76,7 +82,20 @@ def run_channel(root, state, journal, channel, context, lines):
             if url:
                 if row["digest"] != article.digest:
                     raise DraftContentMismatch("Исходник изменился после начала ввода. Проверьте черновик.")
+                from studio import EDIT
+                if not EDIT.fullmatch(url):
+                    raise DraftContentMismatch("Неверный адрес черновика")
                 studio.page.goto(url, wait_until="domcontentloaded")
+                if recover:
+                    from rich_text import empty_body, title_state
+                    from pilot import editors
+                    title, body = editors(studio.page, url, studio.name)
+                    if not empty_body(body):
+                        raise DraftContentMismatch("В черновике уже есть содержимое. Оставлено без изменений")
+                    title_state(title, article.title)
+                    with journal.db:
+                        journal.db.execute("UPDATE publications SET status='pending' WHERE channel=? AND number=?",
+                                           (cid, item.number))
             else:
                 menu = studio.open_menu()
                 with journal.db:
@@ -97,6 +116,7 @@ def run_channel(root, state, journal, channel, context, lines):
                                    (str(exc), cid, item.number))
             counts["проверить"] += 1
             lines.append(f"№ {item.number}: {exc}. {url}")
+            print(lines[-1], flush=True)
         except Exception as exc:
             counts["ошибки"] += 1
             lines.append(f"№ {item.number} ({item.path.name}), {stage}: {exc} {url or ''}")
@@ -115,6 +135,7 @@ def run_channel(root, state, journal, channel, context, lines):
 
 
 def upload(root, channels, state, journal, revision):
+    print("Автозагрузчик 16.12.1", flush=True)
     report = [f"Снимок {revision}"]
     failed = False
     with sync_playwright() as pw, ExitStack() as stack:
