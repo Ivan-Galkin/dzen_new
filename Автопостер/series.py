@@ -1,5 +1,6 @@
 """Windows: validate destinations, read pending cards and arm GitHub timers."""
 import base64
+import hashlib
 import io
 import json
 import re
@@ -162,6 +163,37 @@ def pack(code, url, job, dest, bots):
     raise p.Problem("Обложка слишком велика")
 
 
+def cli_reason(stderr, status):
+    # stderr can include payloads or URLs. Only expose fixed categories.
+    match = re.search(rb"HTTP[ /]+(\d{3})", stderr, re.I)
+    if match:
+        return "HTTP " + match[1].decode()
+    for pattern, label in [
+        (rb"rate limit|too many requests", "ограничение запросов"),
+        (rb"timeout|timed out|deadline exceeded", "тайм-аут"),
+        (rb"EOF|connection reset|connection closed|broken pipe", "обрыв связи"),
+        (rb"certificate|TLS", "соединение TLS"),
+        (rb"no such host|could not resolve", "ошибка DNS"),
+        (rb"auth login|unauthorized|authentication", "проверьте вход в GitHub"),
+        (rb"too large|too long|size limit", "превышен размер"),
+    ]:
+        if re.search(pattern, stderr, re.I):
+            return label
+    return f"код выхода {status}"
+
+
+def chunks(data):
+    parts = [data[i:i+47000] for i in range(0,len(data),47000)]
+    if not 1 <= len(parts) <= 8:
+        raise p.Problem("Размер задания вне допустимого диапазона")
+    parts[0] = f"v2:{len(parts)}:{hashlib.sha256(data.encode()).hexdigest()}:" + parts[0]
+    return parts
+
+
+def unfinished(env):
+    return p.DATA / (env + ".uploading")
+
+
 class Hub:
     def __init__(self):
         self.gh=cli()
@@ -169,15 +201,32 @@ class Hub:
     def call(self,*args,data=None):
         res=subprocess.run([self.gh,*args],input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=60)
         if res.returncode:
-            code=re.search(rb"HTTP (\d+)",res.stderr)
-            raise p.Problem("GitHub "+args[0]+" "+args[1]+" — "+(code[0].decode() if code else "ошибка CLI"))
+            reason=cli_reason(res.stderr,res.returncode)
+            raise p.Problem(f"GitHub {args[0]} {args[1]} — {reason}")
         return res.stdout
 
     def api(self,route,*args):
         value=self.call("api","repos/"+REPO+"/"+route,*args)
         return json.loads(value) if value.strip() else {}
 
-    def queue(self,jobs):
+    def upload_parts(self, env, data):
+        parts = chunks(data)
+        # Write the header last. Retrying the same secret does not send a post.
+        for index in reversed(range(len(parts))):
+            name = "DZEN_ARTICLE" + (f"_{index}" if index else "")
+            for attempt in range(4):
+                try:
+                    self.call("secret","set",name,"--repo",REPO,"--env",env,data=parts[index].encode())
+                    break
+                except (p.Problem,subprocess.TimeoutExpired,OSError) as exc:
+                    reason=p.error(exc)
+                    if attempt == 3 or any(x in reason for x in ("HTTP 401","HTTP 404","HTTP 422","превышен размер")):
+                        raise p.Problem(f"часть {index+1}/{len(parts)} — {reason}") from None
+                    delay=(2,6,15)[attempt]
+                    p.print(f"Часть {index+1}/{len(parts)} — {reason}. Повтор через {delay} с.")
+                    time.sleep(delay)
+
+    def queue(self,jobs,skipped=()):
         batch=uuid.uuid4().hex[:16]
         timers={}
         for env,(at,data,title) in jobs.items():
@@ -186,12 +235,13 @@ class Hub:
                 p.print("Пропуск — до выхода меньше минуты или больше 30 дней:",title)
                 continue
             try:
+                if (p.DATA/env).exists():
+                    raise p.Problem("Уже зарезервировано")
+                unfinished(env).touch()
                 info=self.api("environments/"+env,"-X","PUT","-F",f"wait_timer={minutes}")
                 if not any(rule.get("wait_timer")==minutes for rule in info.get("protection_rules",[])):
                     raise p.Problem("Таймер не создан")
-                for i in range(0,len(data),47000):
-                    secret="DZEN_ARTICLE" + ("_"+str(i//47000) if i else "")
-                    self.call("secret","set",secret,"--repo",REPO,"--env",env,data=data[i:i+47000].encode())
+                self.upload_parts(env,data)
                 timers[env]=minutes
             except Exception as exc:
                 p.print("Не запланировано",title,p.error(exc))
@@ -200,6 +250,7 @@ class Hub:
         # Reserve before dispatch. Never automatically resend an ambiguous batch.
         for env in timers:
             (p.DATA/env).write_text(batch)
+            unfinished(env).unlink(missing_ok=True)
         route="actions/workflows/"+FLOW
         self.api(route+"/dispatches","-f","ref=master","-f","inputs[batch]="+batch,
                  "-f","inputs[keys]="+json.dumps(list(timers)))
@@ -219,7 +270,13 @@ class Hub:
             waiting=self.api(base+"/pending_deployments")
             seen={x["environment"]["name"]:x["wait_timer"] for x in waiting if x.get("wait_timer_started_at")}
             if timers==seen:
-                p.print("GitHub подтвердил таймеры:",len(seen),"из",len(jobs),". ПК можно выключить.")
+                p.print("GitHub подтвердил таймеры:",len(seen),"из",len(jobs),"подготовленных.")
+                if skipped or len(seen)!=len(jobs):
+                    for env,(_,_,title) in jobs.items():
+                        if env not in timers:
+                            p.print("Без таймера:",title)
+                    raise p.Problem("Часть публикаций пропущена. Подтверждённые таймеры активны. Повторите запуск до выхода пропущенных статей.")
+                p.print("ПК можно выключить.")
                 return
         raise p.Problem("Не все таймеры подтверждены. Проверьте Actions, не запускайте повторно.")
 
@@ -246,45 +303,49 @@ def prepare():
             break
         page_no+=1
     jobs={}
+    skipped=[]
     with sync_playwright() as pw:
         ctx=pw.chromium.launch_persistent_context(str(p.HOME/"profiles"/"main"),headless=False,timezone_id="Europe/Moscow")
         try:
             for code,channel in CHANNELS.items():
                 dest=destinations.get(code)
                 if not dest:
-                    p.print(channel[0],"— нет подключённых площадок")
+                    skipped.append(channel[0]+" — нет подключённых площадок")
                     continue
                 previous=list(ctx.pages)
                 try:
                     p.print("Проверяю",channel[0])
                     subprocess.run(["git","-C",str(p.ROOT),"checkout","-q","FETCH_HEAD","--",channel[1]],check=True)
-                    items=p.collect(ctx,False,channel)
-                    if not items:
-                        p.print("Нет ожидающих публикаций")
+                    items=p.collect(ctx,False,channel,skipped)
                     for url,item in items.items():
                         env=key(code,url)
                         if (p.DATA/env).exists():
                             p.print("Уже учтено",item[1],(p.DATA/env).read_text())
                             continue
-                        if env in known:
+                        if env in known and not unfinished(env).exists():
+                            skipped.append(item[1]+" — статус окружения неизвестен")
                             p.print("Есть окружение GitHub, проверьте статус перед повтором",env,item[1])
                             continue
                         try:
                             data=pack(code,url,item,dest,bots)
                         except Exception as exc:
-                            p.print("Пропуск статьи",item[1],p.error(exc))
+                            skipped.append(item[1]+" — "+p.error(exc))
                             continue
                         p.print(channel[0],item[0].strftime("%d.%m %H:%M МСК"),item[1],list(dest))
                         jobs[env]=(item[0].timestamp(),data,item[1])
                 except Exception as exc:
-                    p.print(channel[0],"— ошибка:",p.error(exc))
+                    skipped.append(channel[0]+" — "+p.error(exc))
                 finally:
                     for page in ctx.pages:
                         if page not in previous:
                             page.close()
         finally:
             ctx.close()
+    for problem in skipped:
+        p.print("Проверьте:",problem)
     if jobs:
-        hub.queue(jobs)
+        hub.queue(jobs,skipped)
+    elif skipped:
+        raise p.Problem("Есть пропуски. Новых заданий не создано.")
     else:
         p.print("Новых заданий не создано.")

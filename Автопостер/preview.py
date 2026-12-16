@@ -13,16 +13,26 @@ CHANNEL = {
 }
 
 
+CHAPTER_NOTE = re.compile(
+    r"(?im)^(?:(?:Начало истории здесь:|Продолжение истории ниже\.)\s*)?"
+    r"(?:\*\*)?\[ССЫЛКА\s*[—–-]\s*вставить ссылку на главу \d+(?: после публикации)?\](?:\*\*)?[ \t]*$"
+)
+
+
+def story_body(source):
+    return CHAPTER_NOTE.sub("", parse(source).body).strip()
+
+
 def previews(source, title, opening, url):
-    article = parse(source)
+    text = story_body(source)
     prefix = " ".join(opening.split()).rstrip(".…")
-    if len(prefix) < 30 or not " ".join(article.body.split()).startswith(prefix):
+    if len(prefix) < 30 or not " ".join(text.split()).startswith(prefix):
         raise ValueError("Начало в Студии отличается от исходника")
     if not re.fullmatch(r"https://dzen\.ru/(?:a|b|media)/[\w/-]+", url):
         raise ValueError("Нужна читательская ссылка на статью Дзена")
     head = title.strip() + "\n\n"
     footer = "\n\nДочитать рассказ в Дзене → " + url
-    body = article.body.strip().encode("utf-16-le")
+    body = text.encode("utf-16-le")
     result = {}
     for platform, limit in (("max", 4000), ("telegram", 1024)):
         budget = limit * 2 - len((head + footer).encode("utf-16-le"))
@@ -34,4 +44,3 @@ def previews(source, title, opening, url):
             excerpt = body.decode("utf-16-le")
         result[platform] = head + excerpt + footer
     return result
-

@@ -71,3 +71,62 @@ class Covers(unittest.TestCase):
         self.assertEqual(width*9,height*16)
         ctx.request.get.side_effect = [TimeoutError(),respond(src,1)]
         self.assertEqual(p.cover(ctx,[src])[1],(360,201))
+
+
+class Recovery(unittest.TestCase):
+    def test_chapters(self):
+        folder = "Маменька велела"
+        sources = [(raw,start) for raw,start in p.read_sources(folder)
+                   if raw.startswith("Певунью к Святкам пустили в торг")]
+        self.assertEqual(len(sources),2)
+        for raw,start in sources:
+            title=raw.splitlines()[0]
+            opening = "Был Васильев вечер" if title.endswith("Глава 2") else "Футляр от гитары"
+            self.assertTrue(start.startswith(opening))
+            row=title+"\nНачало истории здесь: https://dzen.ru/a/first\n"+start+"..."
+            self.assertEqual(p.find_source(sources,row,title),(raw,start))
+            for text in p.previews(raw,title,start,"https://dzen.ru/a/test").values():
+                self.assertNotIn("вставить ссылку",text)
+                self.assertIn(opening,text)
+
+    def test_resume_and_retry(self):
+        import queue_cloud as q
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp, patch.object(p,"DATA",Path(tmp)),patch.object(s.time,"sleep"):
+            hub=object.__new__(s.Hub)
+            data="x"*94001
+            env="dz-test"
+            jobs={env:(s.time.time()+3610,data,"story")}
+            hub.api=Mock(return_value={"protection_rules":[{"wait_timer":60}]})
+            hub.call=Mock(side_effect=p.Problem("обрыв связи"))
+            with self.assertRaises(p.Problem):
+                hub.queue(jobs)
+            self.assertTrue(s.unfinished(env).exists())
+            self.assertFalse((p.DATA/env).exists())
+            self.assertEqual(hub.call.call_count,4)
+            hub.api.side_effect=[
+                {"protection_rules":[{"wait_timer":60}]},{},
+                {"workflow_runs":[{"display_title":"Dzen queue "+"b"*16,"id":4,"html_url":"mock"}]},
+                {"status":"waiting"},[dict(environment={"name":env},wait_timer_started_at="now",wait_timer=60)]]
+            hub.call=Mock(side_effect=[None,p.Problem("обрыв связи"),None,None])
+            with patch.object(s.uuid,"uuid4",return_value=Mock(hex="b"*32)):
+                hub.queue(jobs)
+            self.assertFalse(s.unfinished(env).exists())
+            self.assertTrue((p.DATA/env).exists())
+            self.assertEqual(hub.call.call_args_list[1],hub.call.call_args_list[2])
+            self.assertEqual(hub.call.call_count,4)
+            with self.assertRaises(p.Problem):
+                hub.queue(jobs)
+            self.assertEqual(hub.call.call_count,4)
+            saved={call.args[2].removeprefix("DZEN_"):call.kwargs["data"].decode()
+                   for call in hub.call.call_args_list}
+            saved["ARTICLE_3"]="old"
+            with patch.dict(q.os.environ,saved):
+                self.assertEqual(q.read_payload(),data)
+                q.os.environ["ARTICLE_1"]="broken"
+                with self.assertRaises(p.Problem):
+                    q.read_payload()
+
+    def test_stderr_redacted(self):
+        self.assertEqual(s.cli_reason(b"unexpected EOF secret-example",1),"обрыв связи")
+        self.assertEqual(s.cli_reason(b"HTTP 502 secret-example",1),"HTTP 502")
