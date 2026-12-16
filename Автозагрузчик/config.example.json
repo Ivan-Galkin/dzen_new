@@ -43,6 +43,7 @@
     },
     {
       "id": "aigul",
+      "resume_from": 82,
       "folder": "Тётя Айгуль",
       "name": "Тётя Айгуль",
       "source": "queue",

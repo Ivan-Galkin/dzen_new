@@ -58,6 +58,8 @@ def select_draft(context, page):
 
 
 def channel_label(name):
+    if name == "Тётя Айгуль":
+        return re.compile(r"^Т[её]тя\s+Айгуль(?:\s*[|]\s*.+)?$",re.I)
     return re.compile("^" + re.escape(name.rstrip(".")) + r"(?:\.|\s*[|]\s*.+)?$")
 
 
@@ -66,18 +68,16 @@ def editors(page, url, name=NAME):
         raise ValueError("Адрес изменился. Проверьте канал, вход и адрес черновика.")
     channel = page.get_by_text(channel_label(name)).filter(visible=True).first
     try:
-        expect(channel).to_be_visible(timeout=30000)
+        expect(channel).to_be_visible(timeout=12000)
     except AssertionError:
-        input(f"Название канала пока не видно. Проверьте вход и загрузку страницы в браузере. Когда увидите «{name}», нажмите Enter здесь: ")
-        expect(channel).to_be_visible(timeout=30000)
+        raise ValueError(f"Не подтверждён канал «{name}». Ввод отменён, проверьте доступ к черновику.") from None
     if draft_address(page.url) != draft_address(url):
         raise ValueError("После загрузки изменился адрес черновика")
     fields = page.locator('[contenteditable="true"]:visible').filter(has=page.locator(BLOCK))
     expect(fields).to_have_count(2, timeout=30000)
     overlay = page.locator('.ReactModal__Overlay[class*="help-popup"]:visible')
     if overlay.count():
-        input("В редакторе открыта подсказка Дзена. Закройте её в браузере и нажмите Enter здесь: ")
-        expect(overlay).to_have_count(0, timeout=30000)
+        raise ValueError("В редакторе открыта подсказка Дзена. Закройте её перед повторным запуском.")
     first, second = fields.nth(0), fields.nth(1)
     if first.bounding_box()["y"] >= second.bounding_box()["y"]:
         raise ValueError("Не удалось определить порядок полей")

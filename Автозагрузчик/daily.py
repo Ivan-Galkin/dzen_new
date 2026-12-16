@@ -50,9 +50,15 @@ def run_channel(root, state, journal, channel, context, lines):
         if item.recorded or status in ("verified", "matched"):
             counts["дубли"] += 1
             continue
-        # Earlier versions parked title-only drafts for manual review.
+        # No automatic revisit of old Aigul editors. Keep their actual journal
+        # state intact, including unresolved attempts before the 17 Dec run.
+        if "resume_from" in channel and int(item.number) < channel["resume_from"] and status in ("pending", "draft_review"):
+            counts["ранее на проверке"] += 1
+            lines.append(f"№ {item.number}: старая запись {status}, адрес не открывался")
+            continue
         recover = (cid == "aigul" and status == "draft_review" and row["draft_url"]
-                   and row["error"] in ("Редактор содержит другой заголовок",
+                   and row["error"] in (
+                       "Редактор содержит другой заголовок",
                        "Редактор изменил текст или форматирование. Черновик оставлен на проверку.",
                        "После перезагрузки текст или форматирование изменились",
                        "Содержимое черновика требует сверки"))
@@ -67,6 +73,7 @@ def run_channel(root, state, journal, channel, context, lines):
             continue
         counts["новые"] += 1
         url = row["draft_url"] if row and (status == "pending" or recover) else None
+        print(f"{channel['name']} № {item.number} — " + ("проверка сохранённого адреса" if url else "новый материал"), flush=True)
         stage = "чтение файла"
         try:
             article = parse(item.path.read_text(encoding="utf-8-sig"), keep_prompts=True)
@@ -85,14 +92,22 @@ def run_channel(root, state, journal, channel, context, lines):
                 from studio import EDIT
                 if not EDIT.fullmatch(url):
                     raise DraftContentMismatch("Неверный адрес черновика")
-                studio.page.goto(url, wait_until="domcontentloaded")
+                try:
+                    studio.page.goto(url, wait_until="domcontentloaded", timeout=20000)
+                    if cid == "aigul":
+                        studio.check_editor(url)
+                except Exception as exc:
+                    if cid != "aigul":
+                        raise
+                    raise DraftContentMismatch("Старый адрес Айгуль недоступен или канал не подтверждён. Ввод пропущен.") from exc
                 if recover:
                     from rich_text import empty_body, title_state
-                    from pilot import editors
+                    from pilot import editors, paragraphs
                     title, body = editors(studio.page, url, studio.name)
                     if not empty_body(body):
                         raise DraftContentMismatch("В черновике уже есть содержимое. Оставлено без изменений")
-                    title_state(title, article.title)
+                    if any(paragraphs(title)):
+                        title_state(title, article.title)
                     with journal.db:
                         journal.db.execute("UPDATE publications SET status='pending' WHERE channel=? AND number=?",
                                            (cid, item.number))
@@ -115,11 +130,12 @@ def run_channel(root, state, journal, channel, context, lines):
                 journal.db.execute("UPDATE publications SET status='draft_review',error=? WHERE channel=? AND number=?",
                                    (str(exc), cid, item.number))
             counts["проверить"] += 1
-            lines.append(f"№ {item.number}: {exc}. {url}")
+            lines.append(f"№ {item.number}: {exc} {url}")
             print(lines[-1], flush=True)
         except Exception as exc:
             counts["ошибки"] += 1
             lines.append(f"№ {item.number} ({item.path.name}), {stage}: {exc} {url or ''}")
+            print(lines[-1], flush=True)
             logging.exception("Материал %s/%s", cid, item.number)
             if stage == "открытие редактора" and not url:
                 lines.append("Проверьте вход в канал и доступ к созданию статьи.")
@@ -135,7 +151,7 @@ def run_channel(root, state, journal, channel, context, lines):
 
 
 def upload(root, channels, state, journal, revision):
-    print("Автозагрузчик 16.12.1", flush=True)
+    print("Автозагрузчик 17.12.1", flush=True)
     report = [f"Снимок {revision}"]
     failed = False
     with sync_playwright() as pw, ExitStack() as stack:
@@ -158,7 +174,7 @@ def upload(root, channels, state, journal, revision):
                     stack.callback(ctx.close)
                 counts = run_channel(root,state,journal,channel,contexts[profile],details)
                 failed |= bool(counts["ошибки"])
-                summary = name+" — "+", ".join(f"{k}: {counts[k]}" for k in ("новые","создано","дубли","проверить","ошибки"))
+                summary = name+" — "+", ".join(f"{k}: {counts[k]}" for k in ("новые","создано","дубли","проверить","ранее на проверке","ошибки"))
             except Exception as exc:
                 failed = True
                 logging.exception("Канал %s",name)

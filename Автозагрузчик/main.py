@@ -55,6 +55,9 @@ def diagnose(root, channels, state, journal, revision):
                 row = journal.observe(cid, item, article, item.path.relative_to(root).as_posix())
                 if item.recorded or row["status"] in ("matched", "verified"):
                     status, reason = "дубли", "отметка реестра или журнала"
+                elif (row["status"] == "pending" and "resume_from" in channel
+                      and int(item.number) < channel["resume_from"]):
+                    status, reason = "проверить", "старый незавершённый черновик, автоматически не открывается"
                 elif row["status"] == "draft_review":
                     status, reason = "проверить", row["error"] or "существующий черновик"
                 elif item.hold:
@@ -126,6 +129,8 @@ def main():
             if channel["id"] in urls:
                 channel.setdefault("studio_url", urls[channel["id"]])
             default = next((c for c in defaults["channels"] if c["id"] == channel["id"]), {})
+            if "resume_from" in default:
+                channel.setdefault("resume_from", default["resume_from"])
             if default.get("editor_channel_id"):
                 channel.setdefault("editor_channel_id", default["editor_channel_id"])
         ids = [c["id"] for c in channels]
