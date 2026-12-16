@@ -43,10 +43,23 @@ def unpack(value, env):
     return job, {"buffer": photo}
 
 
+def read_payload():
+    first = os.environ["ARTICLE"]
+    if not first.startswith("v2:"):
+        return first + "".join(os.getenv(f"ARTICLE_{i}", "") for i in range(1,8))
+    _, count, checksum, start = first.split(":", 3)
+    if count not in "12345678" or len(count) != 1:
+        raise p.Problem("Некорректное число частей задания")
+    data = start + "".join(os.getenv(f"ARTICLE_{i}", "") for i in range(1,int(count)))
+    if hashlib.sha256(data.encode()).hexdigest() != checksum:
+        raise p.Problem("Не все части задания загружены верно")
+    return data
+
+
 def deliver():
     if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch" or os.getenv("GITHUB_RUN_ATTEMPT") != "1":
         raise p.Problem("Повторная отправка отключена")
-    payload = os.environ["ARTICLE"] + "".join(os.getenv(f"ARTICLE_{i}", "") for i in range(1,8))
+    payload = read_payload()
     job, photo = unpack(payload, os.environ["QUEUE_KEY"])
     delay = job["at"] - time.time()
     if delay > 100 or delay < -3600:

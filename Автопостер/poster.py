@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
-from preview import CHANNEL, previews, parse
+from preview import CHANNEL, previews, parse, story_body
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.getenv("LOCALAPPDATA", ".")) / "DzenDraftLoader"
@@ -500,7 +500,21 @@ def cover(ctx, variants):
     return buf.getvalue(), best.size
 
 
-def collect(ctx, test, channel=None):
+def read_sources(folder):
+    sources = []
+    for path in (ROOT / folder).glob("*.md"):
+        if not re.fullmatch(r"(?:Рассказ|Рецепт|Кухни)-\d+(?:-\d+)?(?:_ГОТОВО-К-ВСТАВКЕ)?\.md", path.name):
+            continue
+        raw = path.read_text(encoding="utf-8-sig")
+        try:
+            body = story_body(raw)
+        except ValueError:
+            continue
+        sources.append((raw, " ".join(body.split())[:55]))
+    return sources
+
+
+def collect(ctx, test, channel=None, skipped=None):
     from PIL import Image
     page = ctx.new_page()
     name, folder, slug = channel or ("Свои и чужие", "Рассказы", "svoi_i_chuzhie")
@@ -510,6 +524,7 @@ def collect(ctx, test, channel=None):
     page.wait_for_function(r"() => /Ожидают публикации\s*\d+/.test(document.body.innerText)", timeout=30000)
     count = int(re.search(r"Ожидают публикации\s*(\d+)", page.inner_text("body"))[1])
     if channel and not count:
+        print("Нет ожидающих публикаций")
         return {}
     if not count:
         raise Problem("В Студии нет ожидающих публикаций")
@@ -522,16 +537,7 @@ def collect(ctx, test, channel=None):
                 break
             links.last.scroll_into_view_if_needed()
             page.wait_for_timeout(500)
-    sources = []
-    for path in (ROOT / folder).glob("*.md"):
-        if not re.fullmatch(r"(?:Рассказ|Рецепт|Кухни)-\d+(?:_ГОТОВО-К-ВСТАВКЕ)?\.md", path.name):
-            continue
-        raw = path.read_text(encoding="utf-8-sig")
-        try:
-            article = parse(raw)
-        except ValueError:
-            continue
-        sources.append((raw, " ".join(article.body.split())[:55]))
+    sources = read_sources(folder)
     jobs = {}
     for a in links.all():
         url = a.evaluate("a=>a.href.split('?')[0].split('#')[0]")
@@ -561,6 +567,8 @@ def collect(ctx, test, channel=None):
         raise Problem("В ожидании не найдены оба тестовых рассказа. Отправка остановлена.")
     if len(jobs) != (2 if test else count):
         if channel and not test and len(jobs) < count:
+            if skipped is not None:
+                skipped.append(f"{name} — пропущено {count-len(jobs)}")
             print(f"Подготовлено {len(jobs)} из {count}, проверьте пропуски выше")
             return jobs
         raise Problem(f"Распознано {len(jobs)} строк из {count}. Отправка остановлена.")
@@ -619,7 +627,7 @@ def main():
         return
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
-    print("Автопостер 15.12.4")
+    print("Автопостер 16.12.1")
     if not test:
         from series import prepare
         prepare()
