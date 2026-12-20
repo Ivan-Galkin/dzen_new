@@ -124,7 +124,7 @@ def topics():
     free = []
     lines, secs = sections(text)
     for lvl, title, i, j in secs:
-        if lvl == 3 and re.match(r"\d+ \(\d+\)", title) and not re.search(r"\bвзята\b|\bнаписан", title):
+        if lvl == 3 and re.match(r"\d+ \(\d+\)", title) and not re.search(r"\bвзята\b|\bнаписан|\bотложен", title):
             free.append("\n".join(lines[i:j]).rstrip())
     return last.name, free
 

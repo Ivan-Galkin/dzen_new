@@ -164,7 +164,19 @@ def strong(ch):
     return files[-1].name, (section(text, 'Как составлять партию') + '\n\n' + section(text, NAMES.get(ch.name, ch.name))).strip()
 
 
-def batch(ch):
+def topic_nums(line):
+    """Номера рассказов темы: в таблице первая ячейка, в карточке номера в скобках «(186)» или «(96–106)»."""
+    if line.startswith('|'):
+        m = re.match(r'^\|\s*(\d+)', line)
+        return [int(m.group(1))] if m else []
+    nums = []
+    for g in re.findall(r'\((\d+)(?:[–-](\d+))?\)', line):
+        a = int(g[0])
+        nums += list(range(a, int(g[1]) + 1)) if g[1] else [a]
+    return nums
+
+
+def batch(ch, n):
     files = sorted(ch.glob('Темы_партия-*.md'), key=lambda f: int(re.search(r'(\d+)', f.stem).group()))
     if not files:
         return None, [], ''
@@ -173,11 +185,12 @@ def batch(ch):
     free = []
     for l in lines:
         low = l.lower()
-        if l.startswith('|') and re.match(r'^\|\s*\d', l) and re.search(r'свободн|открыт|с риском', low) \
-                and not re.search(r'написан|взята', low):
-            free.append(cut(l, 260))
-        elif l.startswith('### ') and not re.search(r'взята|написан', low):
-            free.append(cut(l, 200))
+        if not (re.match(r'^\|\s*\d', l) or l.startswith('### ')):
+            continue
+        nums = topic_nums(l)
+        status = cells(l)[-1].lower() if l.startswith('|') else low   # в таблице статус в последней колонке
+        if nums and max(nums) >= n and not re.search(r'написан(?!и)|взята|отложен', status):
+            free.append(cut(l, 260 if l.startswith('|') else 200))
     head_end = next((i for i, l in enumerate(lines) if re.match(r'^\|\s*\d|^### ', l)), min(len(lines), 25))
     sample = lines[:head_end]
     tail = [l for l in lines[head_end:head_end + 40]]
@@ -255,7 +268,7 @@ def main():
 
     if not bare:
         brief(ch, n, lo, rh, reg)
-    tail(ch)
+    tail(ch, n)
     return 0
 
 
@@ -294,7 +307,7 @@ def brief(ch, n, lo, rh, reg):
         print(' | '.join(cut(v, 50) for v in c))
 
 
-def tail(ch):
+def tail(ch, n):
     paras, rows, briefs = tests(ch)
     print('\n## 6. Идущие тесты (абзацы «ТЕСТ-…» в ИНСТРУКЦИЯ.md и строки таблицы `Аналитика/07_Гипотезы-и-тесты.md`; '
           'бриф теста читать целиком, если номера партии в тесте)')
@@ -308,8 +321,8 @@ def tail(ch):
     print(f'\n## 7. Сильные темы канала и правило партии (ТЕСТ-28, `Аналитика/{sname}`)')
     print(stext or 'файла сильных тем нет')
 
-    bname, free, sample = batch(ch)
-    print(f'\n## 8. Текущая партия {bname}: свободных или открытых тем {len(free)}')
+    bname, free, sample = batch(ch, n)
+    print(f'\n## 8. Текущая партия {bname}: ненаписанных тем с номера {n} и дальше: {len(free)} (не «написан», «взята», «отложена»)')
     for f in free:
         print(f)
     print(f'\n### Образец формата: шапка и первая тема {bname}')
