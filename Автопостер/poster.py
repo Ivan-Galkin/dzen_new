@@ -1,5 +1,6 @@
 """Windows. Первая пара каналов — Свои и чужие."""
 import io
+from html import escape
 import builtins
 import subprocess
 import json
@@ -282,6 +283,28 @@ def max_id(raw):
     return int(match[1])
 
 
+def max_caption(text):
+    title, sep, rest = text.partition("\n\n")
+    head = "<b>" + escape(title, quote=False) + "</b>" + sep
+    result = head + escape(rest, quote=False)
+    if len(result.encode("utf-16-le")) <= 4096 * 2:
+        return result
+    # При большом числе HTML-символов сокращаем только отрывок.
+    excerpt, divider, footer = rest.rpartition("\n\n")
+    tail = "…" + divider + escape(footer, quote=False)
+    budget = 4096 * 2 - len((head + tail).encode("utf-16-le"))
+    if budget < 2 or not divider:
+        raise BeforePost("Слишком длинный заголовок или ссылка MAX")
+    parts = []
+    for char in excerpt:
+        piece = escape(char, quote=False)
+        budget -= len(piece.encode("utf-16-le"))
+        if budget < 0:
+            break
+        parts.append(piece)
+    return head + "".join(parts) + tail
+
+
 def connect(api, platform, *, test=False, credentials=None, destination=None):
     token, bot = credentials or secret(api, platform)
     if platform == "telegram":
@@ -297,7 +320,9 @@ def connect(api, platform, *, test=False, credentials=None, destination=None):
             raise Problem("Нет права публикации Telegram")
         def send(text, photo):
             return tg("sendPhoto", method="POST", multipart={
-                "chat_id": cid, "caption": text, "photo": photo})["message_id"]
+                "chat_id": cid, "caption": text, "photo": photo,
+                "caption_entities": json.dumps([{"type": "bold", "offset": 0,
+                    "length": len(text.partition("\n\n")[0].encode("utf-16-le")) // 2}])})["message_id"]
         return send
 
     headers = {"Authorization": token}
@@ -402,7 +427,7 @@ def connect(api, platform, *, test=False, credentials=None, destination=None):
         time.sleep(3)
         try:
             result = mx(f"/messages?chat_id={cid}", method="POST", data={
-                "text": text, "attachments": [{"type": "image", "payload": {"token": image}}]})
+                "text": max_caption(text), "format": "html", "attachments": [{"type": "image", "payload": {"token": image}}]})
         except Rejected as exc:
             if str(exc).startswith("HTTP 403 "):
                 denied = True
@@ -627,7 +652,7 @@ def main():
         return
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
-    print("Автопостер 16.12.1")
+    print("Автопостер 20.12.1")
     if not test:
         from series import prepare
         prepare()
