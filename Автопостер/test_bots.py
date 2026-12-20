@@ -25,11 +25,13 @@ class Bots(unittest.TestCase):
             path.write_bytes(b"old")
             send = p.connect(api, "telegram")
             self.assertEqual(path.read_bytes(), b"encrypted")
-            self.assertEqual(send("тест", {"buffer": b"photo-bytes"}), 7)
+            self.assertEqual(send("тест😀\n\nТекст", {"buffer": b"photo-bytes"}), 7)
             req = api.open.call_args.args[0]
             self.assertTrue(req.full_url.endswith("/sendPhoto"))
             self.assertIn(b"photo-bytes", req.data)
-            self.assertIn("тест".encode(), req.data)
+            self.assertIn("тест😀\n\nТекст".encode(), req.data)
+            self.assertIn(b'name="caption_entities"', req.data)
+            self.assertIn(b'[{"type": "bold", "offset": 0, "length": 6}]', req.data)
 
     def test_max(self):
         api = Mock()
@@ -41,8 +43,18 @@ class Bots(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.object(p, "DATA", p.Path(tmp)), patch.object(
                 p, "secret", return_value=("fake", {})), patch.object(p.time, "sleep"):
             send = p.connect(api, "max")
-            self.assertEqual(send("тест", {"buffer": b"photo"}), "ok")
+            self.assertEqual(send("Я & ты\n\nТекст <1>", {"buffer": b"photo"}), "ok")
             self.assertTrue(api.open.call_args.args[0].full_url.endswith("messages?chat_id=-5"))
+
+            payload = json.loads(api.open.call_args.args[0].data)
+            self.assertEqual(payload["format"], "html")
+            self.assertEqual(payload["text"], "<b>Я &amp; ты</b>\n\nТекст &lt;1&gt;")
+
+    def test_max_long_caption(self):
+        footer = "\n\nДочитать рассказ в Дзене → https://dzen.ru/a/abc"
+        post = p.max_caption("Название\n\n" + "&" * 3900 + footer)
+        self.assertLessEqual(len(post.encode("utf-16-le")), 8192)
+        self.assertTrue(post.endswith("&amp;…" + footer))
 
     def test_network(self):
         api = Mock()
