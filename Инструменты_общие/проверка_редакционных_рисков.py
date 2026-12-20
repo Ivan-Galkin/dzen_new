@@ -286,12 +286,13 @@ def check_tail(check, path, tail, channel):
     r = _also(tail)
     links = r[0] if r else []
     stub = bool(r) and '[ССЫЛКА' in r[1]
+    titled = bool(r) and '](http' in r[1]  # владелец 20.12: только голая ссылка, Дзен сам ставит превью
     if num % 5 == 0:
         ok, norm = len(links) <= 1, 'номер на 0 или 5: без «Читайте также» или одна ссылка'
     else:
         ok, norm = 1 <= len(links) <= 2, '«Читайте также:» и одна-две ссылки из Аналитика/Стеллы/Лучшие.md'
-    check(ok and not stub and len(set(links)) == len(links), '«Читайте также»',
-          f'ссылок {len(links)}' + ('; заглушка вместо ссылки' if stub else '') + ('; ссылка дважды' if len(set(links)) != len(links) else ''), norm)
+    check(ok and not stub and not titled and len(set(links)) == len(links), '«Читайте также»',
+          f'ссылок {len(links)}' + ('; заглушка вместо ссылки' if stub else '') + ('; ссылка с заголовком, нужна голая https://dzen.ru/a/…' if titled else '') + ('; ссылка дважды' if len(set(links)) != len(links) else ''), norm)
     idx = _index(channel) if links else None
     if links:
         if idx is not None:
@@ -321,6 +322,8 @@ def check_tail(check, path, tail, channel):
     rep = [f'«{(idx or {}).get(u, u.rsplit("/", 1)[-1])[:40]}» (в {seen[u]})' for u in links if u in seen]
     check(not rep, 'Повтор в «Читайте также»', 'нет' if not rep else ', '.join(rep), 'одна статья не чаще одного раза в пяти рассказах подряд')
     before = tail[:_ALSO.search(tail).start()] if _ALSO.search(tail) else tail
+    if '[ССЫЛКА' in before:
+        print('ПРОВЕРИТЬ Ссылка на прошлый рассказ: заглушка; если статья уже вышла, поставить готовую ссылку из Аналитика/Стеллы/Ссылки_статей.csv')
     if channel != 'Тётя Айгуль' and not (_DZEN_A.search(before) or '[ССЫЛКА' in before):
         print('ПРОВЕРИТЬ Герой из прошлого рассказа: если он есть, над «Читайте также» строка о его рассказе и ссылка (обязательно)')
 
@@ -353,7 +356,7 @@ if __name__ == '__main__':
     assert _r == [('Обложка без людей', True), ('Призыв жирным', True)]
     assert split_tail('Текст\n**Спасибо, что дочитали.**\nЧитайте также:\nx') == ('Текст\n**Спасибо, что дочитали.**', '\nЧитайте также:\nx')
     assert split_tail('Без призыва') == ('Без призыва', '')
-    _tl = ('\n\nЧитайте также:\n\n[Первая](https://dzen.ru/a/aAbB-1_x)\n\n[Вторая](https://dzen.ru/a/cCdD2)\n\n'
+    _tl = ('\n\nЧитайте также:\n\nhttps://dzen.ru/a/aAbB-1_x\n\nhttps://dzen.ru/a/cCdD2\n\n'
            'Чтобы не пропускать новые рассказы, подписывайтесь на нас в [Максе](https://max.ru/channel_mamenka_stories) и [Телеграме](https://t.me/mamenka_stories).')
     assert _also(_tl)[0] == ['https://dzen.ru/a/aAbB-1_x', 'https://dzen.ru/a/cCdD2']
     _r.clear()
@@ -368,4 +371,6 @@ if __name__ == '__main__':
     _r.clear()
     check_tail(_chk, 'Рассказ-100_ГОТОВО-К-ВСТАВКЕ.md', '', 'Маменька велела')
     assert _r == []
+    check_tail(_chk, 'Рассказ-181_ГОТОВО-К-ВСТАВКЕ.md', _tl.replace('https://dzen.ru/a/cCdD2', '[Вторая](https://dzen.ru/a/cCdD2)'), 'Маменька велела')
+    assert ('«Читайте также»', False) in _r, _r
     print('Самопроверка редакционных рисков: OK')
