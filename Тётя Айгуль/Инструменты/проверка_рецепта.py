@@ -58,7 +58,7 @@ check(i_ing is not None and i_how is not None and i_tip is not None and i_ing < 
       'Разделы', 'на месте' if (i_ing is not None and i_how is not None and i_tip is not None and i_ing < i_how < i_tip) else 'нет или не по порядку',
       '«Что понадобится (на N порций):», «Как готовлю:», «Мои хитрости:» отдельными строками по порядку')
 
-service = ('Ваша тётя Айгуль', 'А историю, из-за которой', 'А историю, с которой', 'А рассказ, из-за которого')
+service = ('Ваша тётя Айгуль', 'А историю, из-за которой', 'А историю, с которой', 'А рассказ, из-за которого', 'Чтобы не пропускать')  # последняя строка про Макс и Телеграм (с 20.12.2026) не текст
 text_all = '\n'.join(l for l in body if not l.startswith(service))
 n = len(text_all)
 check(K['lo'] <= n <= K['hi'], 'Знаков', n, f'{K["lo"]}–{K["hi"]}')

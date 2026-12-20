@@ -1,5 +1,6 @@
 # Общая проверка редакционных рисков новых рассказов, 24.11.2026.
 # Приближённая проверка, не официальный фильтр Дзена.
+import os
 import re
 
 
@@ -215,6 +216,114 @@ def cover_and_call(check, text):
         check(ok, 'Призыв жирным', 'да' if ok else 'нет', '**Спасибо, что дочитали…** целиком в двойных звёздочках (с 09.12.2026)')
     return manual
 
+# Блок в конце рассказа (с 20.12.2026, решение владельца): после строки призыва «Читайте также» и строка про Макс и Телеграм.
+# Правило: ОБЩИЕ_ПРАВИЛА_РАССКАЗОВ.md, раздел «Обложка, строка призыва, ссылка на прошлый рассказ». Хвост в счёт текста не идёт.
+МЕССЕНДЖЕРЫ = {  # папка канала -> (Макс, Телеграм)
+    'Рассказы': ('https://max.ru/channel_dzen_svoi_i_chuzhie', 'https://t.me/dzen_svoi_i_chuzhie'),
+    'Общая кухня': ('https://max.ru/channel_soviet_kitchen', 'https://t.me/soviet_kitchen'),
+    'Маменька велела': ('https://max.ru/channel_mamenka_stories', 'https://t.me/mamenka_stories'),
+    'Барская воля': ('https://max.ru/channel_barskaya_volya', 'https://t.me/barskaya_volya'),
+    'Анастасия Лазурная': ('https://max.ru/join/jVeDA5NPYwhvpNXX8m9lK87izBA00eubHwEmMBmCVOA', 'https://t.me/lazurnaya_dzen'),
+    'Тётя Айгуль': ('https://max.ru/join/OSIO7UL99mklHE2_2X_aMVIexUPENhyoegjIYUYMQSI', 'https://t.me/aigul_dzen'),
+    'ЖЖИ': ('https://max.ru/join/Z-KXIiNmJ8O_gjWvDjRRby4pl8FOTGasbo1uohPIoBw', 'https://t.me/zzi_stories'),
+}
+БЛОК_С = {'Рассказы': 195, 'Общая кухня': 186, 'Маменька велела': 180, 'Барская воля': 111,
+          'Анастасия Лазурная': 105, 'Тётя Айгуль': 89, 'ЖЖИ': 18}  # первый номер, с которого блок обязателен
+ИМЯ_В_УКАЗАТЕЛЕ = {'Рассказы': 'Свои и чужие'}  # остальные папки совпадают с именем канала
+_CALL = re.compile(r'(?m)^[ \t]*\**Спасибо, что дочитали[^\n]*$')
+_DZEN_A = re.compile(r'https?://dzen\.ru/a/[A-Za-z0-9_-]+')
+_ALSO = re.compile(r'(?m)^[ \t]*\**Читайте также')
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+def split_tail(txt):
+    """(текст до конца строки призыва включительно, хвост после неё). Без строки призыва хвост пустой."""
+    m = _CALL.search(txt)
+    return (txt[:m.end()], txt[m.end():]) if m else (txt, '')
+
+def _also(tail):
+    """Ссылки dzen.ru/a в части «Читайте также» (до строки с Максом и Телеграмом) и сам кусок; None, если части нет."""
+    m = _ALSO.search(tail)
+    if not m:
+        return None
+    part = tail[m.end():]
+    stop = re.search(r'max\.ru|t\.me/', part)
+    if stop:
+        part = part[:part.rfind('\n', 0, stop.start()) + 1]
+    return _DZEN_A.findall(part), part
+
+def _index(channel):
+    """Ссылка -> заголовок по Аналитика/Стеллы/Ссылки_статей.csv (пишет Аналитика/Стеллы/лучшие.py)."""
+    f = os.path.join(_ROOT, 'Аналитика', 'Стеллы', 'Ссылки_статей.csv')
+    name = ИМЯ_В_УКАЗАТЕЛЕ.get(channel, channel)
+    out = {}
+    try:
+        for line in open(f, encoding='utf-8').read().split('\n')[1:]:
+            x = line.split(';')
+            if len(x) >= 3 and x[0] == name:
+                out[x[1]] = x[2]
+    except OSError:
+        return None
+    return out
+
+def check_tail(check, path, tail, channel):
+    """Блок после строки призыва. channel: имя папки канала. Рассказы до БЛОК_С не проверяются."""
+    m = re.search(r'Рассказ-(\d+)', os.path.basename(path))
+    if not m or channel not in БЛОК_С or int(m.group(1)) < БЛОК_С[channel]:
+        return
+    num = int(m.group(1))
+    try:
+        if not _CALL.search(open(path, encoding='utf-8').read()):
+            return  # глава 1 без строки призыва: внизу «Продолжение истории ниже», блока нет
+    except OSError:
+        pass
+    mx, tg = МЕССЕНДЖЕРЫ[channel]
+    miss = [n for n, u in (('Макс', mx), ('Телеграм', tg)) if u not in tail]
+    check(not miss, 'Макс и Телеграм внизу', 'есть' if not miss else 'нет: ' + ', '.join(miss),
+          'последняя строка про Макс и Телеграм со ссылками своего канала, текст в ИНСТРУКЦИЯ.md (с 20.12.2026)')
+    alien = [k for k, (a, b) in МЕССЕНДЖЕРЫ.items() if k != channel and (a in tail or b in tail)]
+    if alien:
+        check(False, 'Ссылки чужого канала внизу', ', '.join(alien), 'Макс и Телеграм только своего канала')
+    r = _also(tail)
+    links = r[0] if r else []
+    stub = bool(r) and '[ССЫЛКА' in r[1]
+    if num % 5 == 0:
+        ok, norm = len(links) <= 1, 'номер на 0 или 5: без «Читайте также» или одна ссылка'
+    else:
+        ok, norm = 1 <= len(links) <= 2, '«Читайте также:» и одна-две ссылки из Аналитика/Стеллы/Лучшие.md'
+    check(ok and not stub and len(set(links)) == len(links), '«Читайте также»',
+          f'ссылок {len(links)}' + ('; заглушка вместо ссылки' if stub else '') + ('; ссылка дважды' if len(set(links)) != len(links) else ''), norm)
+    idx = _index(channel) if links else None
+    if links:
+        if idx is not None:
+            unknown = [u for u in links if u not in idx]
+            for u in links:
+                if u in idx:
+                    print(f'OK        «Читайте также»: {idx[u]}')
+            if unknown:
+                print('ПРОВЕРИТЬ «Читайте также»: нет в указателе канала (чужой канал, опечатка или статья вышла вчера): ' + ', '.join(unknown))
+    # Одна статья не чаще одного раза в пяти рассказах канала подряд: сверка с четырьмя прошлыми
+    folder = os.path.dirname(os.path.abspath(path))
+    prev = {}
+    for f in os.listdir(folder):
+        mm = re.match(r'Рассказ-(\d+)', f)
+        if mm and f.endswith('.md') and int(mm.group(1)) < num:
+            try:
+                x = open(os.path.join(folder, f), encoding='utf-8').read()
+            except OSError:
+                continue
+            if _CALL.search(x):
+                prev.setdefault(int(mm.group(1)), x)
+    seen = {}
+    for n in sorted(prev)[-4:]:
+        rr = _also(split_tail(prev[n])[1])
+        for u in (rr[0] if rr else []):
+            seen.setdefault(u, n)
+    rep = [f'«{(idx or {}).get(u, u.rsplit("/", 1)[-1])[:40]}» (в {seen[u]})' for u in links if u in seen]
+    check(not rep, 'Повтор в «Читайте также»', 'нет' if not rep else ', '.join(rep), 'одна статья не чаще одного раза в пяти рассказах подряд')
+    before = tail[:_ALSO.search(tail).start()] if _ALSO.search(tail) else tail
+    if channel != 'Тётя Айгуль' and not (_DZEN_A.search(before) or '[ССЫЛКА' in before):
+        print('ПРОВЕРИТЬ Герой из прошлого рассказа: если он есть, над «Читайте также» строка о его рассказе и ссылка (обязательно)')
+
 if __name__ == '__main__':
     assert _HARD.search('покойницкой') and _HARD.search('умерла')
     assert _HARD.search('смертельную') and _HARD.search('похорон')
@@ -242,4 +351,21 @@ if __name__ == '__main__':
     _r.clear()
     cover_and_call(_chk, '```\nA young woman in a cotton dress faces her mother-in-law at the table\n```\n**Спасибо, что дочитали.**')
     assert _r == [('Обложка без людей', True), ('Призыв жирным', True)]
+    assert split_tail('Текст\n**Спасибо, что дочитали.**\nЧитайте также:\nx') == ('Текст\n**Спасибо, что дочитали.**', '\nЧитайте также:\nx')
+    assert split_tail('Без призыва') == ('Без призыва', '')
+    _tl = ('\n\nЧитайте также:\n\n[Первая](https://dzen.ru/a/aAbB-1_x)\n\n[Вторая](https://dzen.ru/a/cCdD2)\n\n'
+           'Чтобы не пропускать новые рассказы, подписывайтесь на нас в [Максе](https://max.ru/channel_mamenka_stories) и [Телеграме](https://t.me/mamenka_stories).')
+    assert _also(_tl)[0] == ['https://dzen.ru/a/aAbB-1_x', 'https://dzen.ru/a/cCdD2']
+    _r.clear()
+    check_tail(_chk, 'Рассказ-181_ГОТОВО-К-ВСТАВКЕ.md', _tl, 'Маменька велела')
+    assert ('Макс и Телеграм внизу', True) in _r and ('«Читайте также»', True) in _r, _r
+    _r.clear()
+    check_tail(_chk, 'Рассказ-185_ГОТОВО-К-ВСТАВКЕ.md', _tl, 'Маменька велела')
+    assert ('«Читайте также»', False) in _r, _r
+    _r.clear()
+    check_tail(_chk, 'Рассказ-181_ГОТОВО-К-ВСТАВКЕ.md', _tl, 'Барская воля')
+    assert ('Макс и Телеграм внизу', False) in _r and ('Ссылки чужого канала внизу', False) in _r, _r
+    _r.clear()
+    check_tail(_chk, 'Рассказ-100_ГОТОВО-К-ВСТАВКЕ.md', '', 'Маменька велела')
+    assert _r == []
     print('Самопроверка редакционных рисков: OK')

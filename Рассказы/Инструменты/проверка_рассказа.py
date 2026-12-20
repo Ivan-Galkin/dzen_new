@@ -32,6 +32,9 @@ if form not in FORMS:
 P = FORMS[form]
 print(f'Форма: {form} ({P["name"]})' + ('; глава' if chapter else ''))
 t = open(path, encoding='utf-8').read()
+# Блок в конце (с 20.12.2026, решение владельца): всё после строки призыва («Читайте также», Макс и Телеграм) в счёт текста не идёт, его проверяет check_tail
+_mcall = re.search(r'(?m)^[ \t]*\**Спасибо, что дочитали[^\n]*$', t)
+t, _хвост = (t[:_mcall.end()], t[_mcall.end():]) if _mcall else (t, '')
 # Разделитель частей (с 06.11.2026): в файле пишется \*\*\*, чтобы при копировании из просмотра Markdown остались звёздочки
 _bare = sum(1 for l in t.split('\n') if l.strip() == '***')
 t = '\n'.join('***' if l.strip() == r'\*\*\*' else l for l in t.split('\n'))
@@ -65,7 +68,7 @@ check(_bare == 0, 'Разделитель частей', 'записан как 
 # Общие редакционные риски (24.11.2026); модуль обязателен.
 from pathlib import Path as _RiskPath
 sys.path.insert(0, str(_RiskPath(__file__).resolve().parents[2] / 'Инструменты_общие'))
-from проверка_редакционных_рисков import apply as _apply_editorial_risks, cover_and_call as _cover_and_call
+from проверка_редакционных_рисков import apply as _apply_editorial_risks, cover_and_call as _cover_and_call, check_tail as _check_tail, split_tail as _split_tail
 _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', text)
 # Начало с реплики не чаще одного рассказа из трёх (с 10.12.2026, решение владельца; с рассказа 173)
 from начало_рассказа import проверить as _nachalo
@@ -168,12 +171,18 @@ else:
 miss = [x[:40] for x in need if x not in t]
 check(not miss, 'Обязательные строки', 'все на месте' if not miss else miss, 'подписи к картинкам; строка призыва, а в главе 1 строка «Продолжение истории ниже»')
 _cover_and_call(check, t)
+_check_tail(check, path, _хвост, _RiskPath(__file__).resolve().parents[1].name)
 # ТЕСТ-20 «Вернувшиеся герои» (с 09.12.2026): герой из прошлого рассказа и ссылка на его рассказ после строки призыва
 _m20 = re.search(r'Рассказ-(\d+)', path.replace('\\', '/').split('/')[-1])
 if _m20 and int(_m20.group(1)) in (172, 175, 178, 181, 184, 187):
-    _tail20 = t.split('Спасибо, что дочитали', 1)[1] if 'Спасибо, что дочитали' in t else ''
+    _tail20 = _хвост
     print('ТЕСТ-20: герой из прошлого рассказа, без пересказа; карточка в Летопись-Ключей.md; в «Формат» «ТЕСТ-20 герой NN»; строка замера цены в отчёте')
     check('**[ССЫЛКА' in _tail20, 'ТЕСТ-20: ссылка внизу', 'есть' if '**[ССЫЛКА' in _tail20 else 'нет', 'после строки призыва фраза и блок **[ССЫЛКА — …]** на прошлый рассказ героя')
+# ТЕСТ-23 «Героиня сама строит судьбу» (с 20.12.2026, решение владельца): пары в один день, Рассказы/ТЕСТ-23_Героиня-строит-судьбу_2026-12-20.md
+if _m20 and int(_m20.group(1)) in (195, 198, 199, 202, 203, 206, 207, 210, 211, 214):
+    print('ПРОВЕРИТЬ ТЕСТ-23 тест: родня решает её будущее; своя цель героини названа в первой трети; решающий ход в кульминации её; в финале цель сделана её руками. В «Формат» «ТЕСТ-23 тест», в отчёт цель и ход одной строкой')
+elif _m20 and int(_m20.group(1)) in (196, 197, 200, 201, 204, 205, 208, 209, 212, 213):
+    print('ПРОВЕРИТЬ ТЕСТ-23 пара: двигатель обычный, без своей цели героини на будущее; в «Формат» «ТЕСТ-23 пара»; выходит в один день со своей тестовой')
 # С 27.11.2026 (решение владельца) две картинки: обложка и одна иллюстрация, с рассказа 140; в старых рассказах три.
 _mprompt = re.search(r'Рассказ-(\d+)', path.replace('\\', '/').split('/')[-1])
 _need_prompts = 2 if (_mprompt and int(_mprompt.group(1)) >= 140) else 3
@@ -186,7 +195,7 @@ def _num(fn):
     m = re.search(r'Рассказ-(\d+)(?:-(\d))?_', os.path.basename(fn))
     return (int(m.group(1)), int(m.group(2) or 0)) if m else None
 def _paras(txt):
-    x = re.sub(r'\*\*\[.*?\]\*\*', '', txt)
+    x = re.sub(r'\*\*\[.*?\]\*\*', '', _split_tail(txt)[0])
     x = re.sub(r'```.*?```', '', x, flags=re.S)
     x = x.replace('Подпись: Изображение создано ИИ', '').replace('**', '')
     ls = [l.strip() for l in x.split('\n') if l.strip()]
@@ -507,7 +516,7 @@ except FileNotFoundError:
 
 # Разделители частей (с 07.11.2026, решение владельца): только настоящие швы, по минимуму.
 _sl, _inb = [], False
-for _l in open(path, encoding='utf-8').read().replace(r'\*\*\*', '***').split('\n'):
+for _l in _split_tail(open(path, encoding='utf-8').read())[0].replace(r'\*\*\*', '***').split('\n'):
     if _l.strip().startswith('```'):
         _inb = not _inb
         continue

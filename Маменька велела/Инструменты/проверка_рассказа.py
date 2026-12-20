@@ -32,6 +32,9 @@ if form not in FORMS:
 P = FORMS[form]
 print(f'Форма: {form} ({P["name"]})' + ('; глава' if chapter else ''))
 t = open(path, encoding='utf-8').read()
+# Блок в конце (с 20.12.2026, решение владельца): всё после строки призыва («Читайте также», Макс и Телеграм) в счёт текста не идёт, его проверяет check_tail
+_mcall = re.search(r'(?m)^[ \t]*\**Спасибо, что дочитали[^\n]*$', t)
+t, _хвост = (t[:_mcall.end()], t[_mcall.end():]) if _mcall else (t, '')
 # Разделитель частей (с 06.11.2026): в файле пишется \*\*\*, чтобы при копировании из просмотра Markdown остались звёздочки
 _bare = sum(1 for l in t.split('\n') if l.strip() == '***')
 t = '\n'.join('***' if l.strip() == r'\*\*\*' else l for l in t.split('\n'))
@@ -65,7 +68,7 @@ check(_bare == 0, 'Разделитель частей', 'записан как 
 # Общие редакционные риски (24.11.2026); модуль обязателен.
 from pathlib import Path as _RiskPath
 sys.path.insert(0, str(_RiskPath(__file__).resolve().parents[2] / 'Инструменты_общие'))
-from проверка_редакционных_рисков import apply as _apply_editorial_risks, cover_and_call as _cover_and_call
+from проверка_редакционных_рисков import apply as _apply_editorial_risks, cover_and_call as _cover_and_call, check_tail as _check_tail, split_tail as _split_tail
 _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', text)
 # Начало с реплики не чаще одного рассказа из трёх (с 10.12.2026, решение владельца; с рассказа 161)
 from начало_рассказа import проверить as _nachalo
@@ -171,6 +174,7 @@ plain = t.replace('**', '')
 miss = [x[:40] for x in need if x not in plain]
 check(not miss, 'Обязательные строки', 'все на месте' if not miss else miss, 'подписи к картинкам; строка призыва, а в главе 1 строка «Продолжение истории ниже»')
 _cover_and_call(check, t)
+_check_tail(check, path, _хвост, _RiskPath(__file__).resolve().parents[1].name)
 check(t.count('```') == 4, 'Промтов к картинкам', t.count('```') // 2, '2 (с 27.11.2026: обложка и одна иллюстрация)')
 
 
@@ -180,7 +184,7 @@ def _num(fn):
     m = re.search(r'Рассказ-(\d+)(?:-(\d))?_', os.path.basename(fn))
     return (int(m.group(1)), int(m.group(2) or 0)) if m else None
 def _paras(txt):
-    x = re.sub(r'\*\*\[.*?\]\*\*', '', txt)
+    x = re.sub(r'\*\*\[.*?\]\*\*', '', _split_tail(txt)[0])
     x = re.sub(r'```.*?```', '', x, flags=re.S)
     x = x.replace('Подпись: Изображение создано ИИ', '').replace('**', '')
     ls = [l.strip() for l in x.split('\n') if l.strip()]
@@ -482,7 +486,7 @@ except FileNotFoundError:
 
 # Разделители частей (с 07.11.2026, решение владельца): только настоящие швы, по минимуму.
 _sl, _inb = [], False
-for _l in open(path, encoding='utf-8').read().replace(r'\*\*\*', '***').split('\n'):
+for _l in _split_tail(open(path, encoding='utf-8').read())[0].replace(r'\*\*\*', '***').split('\n'):
     if _l.strip().startswith('```'):
         _inb = not _inb
         continue
