@@ -398,11 +398,13 @@ _mynum = _num(path)
 # До TEST17_TO длинным считается только написанный длинным (от 10 слов): уже готовые не ломаются, невышедшие можно переименовать в обычный.
 # Возобновлён 15.12.2026 (решение владельца, вторая волна): с TEST17_RESUME снова чётный длинный, нечётный обычный;
 # половины длинного связаны (ОБЩИЕ_ПРАВИЛА_РАССКАЗОВ.md, раздел «Крючок, финал, заголовок…», п. 8).
+# Закрыт окончательно 22.12.2026 (решение владельца, Аналитика/Разборы/23_Закрытие-четырёх-тестов_2026-12-22.md): с TEST17_CLOSED все заголовки обычные.
 TEST17_FROM = 79
 TEST17_TO = 102
 TEST17_RESUME = 103
+TEST17_CLOSED = 118
 def _t17w(s): return len(re.findall(r'[А-Яа-яЁё-]+', re.sub(r'\.\s*Глава\s*\d+\s*$', '', s)))
-_long = bool(_mynum) and _mynum[0] % 2 == 0 and ((TEST17_FROM <= _mynum[0] <= TEST17_TO and _t17w(_title) >= 10) or _mynum[0] >= TEST17_RESUME)
+_long = bool(_mynum) and _mynum[0] % 2 == 0 and ((TEST17_FROM <= _mynum[0] <= TEST17_TO and _t17w(_title) >= 10) or TEST17_RESUME <= _mynum[0] < TEST17_CLOSED)
 _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _dups = []
 for _f in glob.glob(os.path.join(_root, '*', 'Рассказ-*_ГОТОВО-К-ВСТАВКЕ.md')):
@@ -464,8 +466,13 @@ if _mynum:
     _bad = _tdef(_title) and any(_tdef(x) for x in _prev[-14:])
     check(not _bad, 'Увечье в заголовке', 'повтор' if _bad else ('есть' if _tdef(_title) else 'нет'), 'не чаще одного заголовка из пятнадцати')
 
-# ТЕСТ-17: длинный заголовок у чётного номера (с 04.12.2026, закрыт 14.12.2026, вторая волна с 15.12.2026)
-if _mynum and TEST17_TO < _mynum[0] < TEST17_RESUME:
+# ТЕСТ-17: длинный заголовок у чётного номера (с 04.12.2026, закрыт 14.12.2026, вторая волна с 15.12.2026, закрыт окончательно 22.12.2026)
+if _mynum and _mynum[0] >= TEST17_CLOSED:
+    if _t17w(_title) >= 10:
+        print(f'ПРОВЕРИТЬ Заголовок длинный ({_t17w(_title)} слов): ТЕСТ-17 закрыт 22.12.2026, заголовок обычный по Карте заголовков, даже если в партии тем стоит «длинный»')
+    else:
+        print('OK        ТЕСТ-17 закрыт 22.12.2026: заголовок обычный (по Карте заголовков)')
+elif _mynum and TEST17_TO < _mynum[0] < TEST17_RESUME:
     print('OK        ТЕСТ-17 закрыт 14.12.2026: заголовок обычный (по Карте заголовков)')
 elif _mynum and _mynum[0] >= TEST17_FROM:
     if _long:
