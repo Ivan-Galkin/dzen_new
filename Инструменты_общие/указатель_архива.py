@@ -9,11 +9,13 @@
   python3 Инструменты_общие/указатель_архива.py "<папка канала>" [N]
   python3 Инструменты_общие/указатель_архива.py "<папка канала>" --строки 12 45 101
   python3 Инструменты_общие/указатель_архива.py "<папка канала>" N --без-архива
+  python3 Инструменты_общие/указатель_архива.py "<папка канала>" --остаток
 
 N: первый номер новой партии (по умолчанию следующий после последнего в 00_НАЧНИ-ОТСЮДА.md).
 --строки: полные строки архива по номерам (для близких тем) и пункты «не повторять» с ними.
 --без-архива: только разделы 6–9 (тесты, сильные темы, текущая партия, ИЗМЕНЕНИЯ); для «Своих»,
 где архив, ротацию и образец даёт `Рассказы/Инструменты/контекст_автора.py`.
+--остаток: одна строка для первого ответа чата автора: сколько рассказов осталось до новой партии тем (с 22.12.2026).
 """
 import re
 import sys
@@ -203,6 +205,42 @@ def batch(ch, n):
     return files[-1].name, free, sample
 
 
+def left(ch, n):
+    """Ненаписанные темы последней партии: (номер партии, [номера]).
+
+    Таблица партии главнее карточек. Тема свободна, если в последней колонке «свободна» (номер любой: автор может
+    взять темы не по порядку) или номер от n и нет пометки «написан», «взята», «отложена».
+    Партия без таблицы («Свои») считается по карточкам «### 01 (197). …» с теми же пометками.
+    """
+    files = sorted(ch.glob('Темы_партия-*.md'), key=lambda f: int(re.search(r'(\d+)', f.stem).group()))
+    if not files:
+        return None, []
+    used = r'написан(?!и)|взята|отложен'
+    rows, cards, head = {}, {}, []
+    for l in read(files[-1]).splitlines():
+        if re.match(r'^\|\s*№', l):
+            head = cells(l)
+        elif not l.startswith('|'):
+            if l.strip():
+                head = []
+            if l.startswith('### '):
+                for x in topic_nums(l):
+                    cards[x] = not re.search(used, l.lower())
+        elif head and re.match(r'^\|\s*\d', l):
+            c = cells(l)
+            m = re.match(r'\d+', c[head.index('Рассказ')] if 'Рассказ' in head else c[0])
+            if m:
+                x, status = int(m.group()), c[-1].lower()
+                rows[x] = status.startswith('свободн') or (x >= n and not re.search(used, status))
+    return re.search(r'(\d+)', files[-1].stem).group(), sorted(x for x, ok in (rows or cards).items() if ok)
+
+
+def plural(k):
+    if k % 10 == 1 and k % 100 != 11:
+        return 'рассказ'
+    return 'рассказа' if k % 10 in (2, 3, 4) and k % 100 not in (12, 13, 14) else 'рассказов'
+
+
 def changes(ch, days=7):
     p = ROOT / 'ИЗМЕНЕНИЯ.md'
     if not p.exists():
@@ -252,6 +290,16 @@ def main():
         return 2
     if len(a) > 1 and a[1] in ('--строки', 'строки'):
         cmd_lines(ch, a[2:])
+        return 0
+    if '--остаток' in a:
+        _, reg = registry(ch)
+        party, nums = left(ch, max(x for x, _ in reg) + 1 if reg else 1)
+        if party is None:
+            print('До новой партии тем: партий ещё нет, начать с новой')
+        elif not nums:
+            print(f'До новой партии тем: 0 рассказов (партия {party} кончилась, следующий рассказ из новой партии)')
+        else:
+            print(f'До новой партии тем: {len(nums)} {plural(len(nums))} (партия {party}, {"свободна тема" if len(nums) == 1 else "свободны темы"} {", ".join(map(str, nums))})')
         return 0
     bare = '--без-архива' in a
     a = [x for x in a if x != '--без-архива']
