@@ -163,7 +163,9 @@ def strong(ch):
     if not files:
         return '', ''
     text = read(files[-1])
-    return files[-1].name, (section(text, 'Как составлять партию') + '\n\n' + section(text, NAMES.get(ch.name, ch.name))).strip()
+    # «Общий ход» с 22.12.2026: удачный ход одного канала, который можно брать во всех
+    parts = [section(text, h) for h in ('Как составлять партию', 'Общий ход для всех каналов', NAMES.get(ch.name, ch.name))]
+    return files[-1].name, '\n\n'.join(p for p in parts if p).strip()
 
 
 def topic_nums(line):
