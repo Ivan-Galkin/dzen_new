@@ -435,6 +435,21 @@ _low = ' '.join(_pr).lower()
 _dull = [w for w in ('muted', 'faded', 'gloomy', 'dull ', 'dim light', 'dimly', 'overcast', 'grey palette', 'gray palette') if w in _low]
 check(not _dull, 'Яркие картинки', 'тусклых слов нет' if not _dull else ', '.join(w.strip() for w in _dull), 'ТЕСТ-25: строка стиля и палитры из СТИЛЬ.md, «Изображения»')
 
+# Обложка: лица крупно (с 22.12.2026, решение владельца; СТИЛЬ.md, «Изображения», «Кадр»). С рассказа CLOSEUP_FROM.
+CLOSEUP_FROM = 97
+_cn = re.search(r'Рассказ-(\d+)', os.path.basename(path))
+if _pr and _cn and int(_cn.group(1)) >= CLOSEUP_FROM:
+    _cv = _pr[0]
+    check(re.match(r'close-up', _cv, re.I) is not None, 'Обложка: кадр в начале промта', _cv[:40] + '…', 'первые слова «Close-up shot, chest-up, two large faces fill most of the frame:»')
+    _far = sorted(set(re.findall(r'full[- ](?:length|body)|(?:wide|long) shot|from afar|in the distance|at (?:his|her|their) feet|\b(?:boots|shoes|slippers|trousers|jeans|skirt|floor)\b', _cv.lower())))
+    check(not _far, 'Обложка: слова, которые отдаляют камеру', ', '.join(_far) or 'нет', 'без обуви, брюк, юбки, пола, вещей у ног; лица от груди и выше')
+    _ppl = len(re.findall(r'\d+[- ]year[- ]old', _cv))
+    check(_ppl <= 3, 'Обложка: людей в промте', _ppl, 'не больше 3: двое крупно, третий за плечом')
+    _emo = len(re.findall(r'\beyes?\b|eyebrows?|\blips?\b|\bmouth\b|\bjaw\b|\btears?\b|\bfrown', _cv.lower()))
+    check(_emo >= 2, 'Обложка: эмоции чертами лица', _emo, 'не меньше 2: глаза, брови, губы у героини и у обидчика')
+    if re.search(r'\bstands?\b|\bstanding\b|\bsits?\b|\bsitting\b', _cv):
+        print('ПРОВЕРИТЬ Обложка: в промте stands или sits, генератор может показать человека целиком; лучше leans in, faces, looks straight at')
+
 # Дословный повтор заголовка (с 07.11.2026, решение владельца 06.11): заголовок не должен совпадать
 # с заголовком любого рассказа во всех папках каналов. Похожие слова в соседних каналах можно.
 def _tnorm(s):
