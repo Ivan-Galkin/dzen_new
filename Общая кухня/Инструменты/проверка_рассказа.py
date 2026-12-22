@@ -419,12 +419,15 @@ else:
 def _tnorm(s):
     s = re.sub(r'\.\s*Глава\s*\d+\s*$', '', s.replace('**', '').strip().lstrip('#').strip())
     return ' '.join(re.findall(r'[а-яa-z0-9]+', s.lower().replace('ё', 'е')))
+GURU_MARK = '(Гуру) '  # ТЕСТ-29, решение владельца 22.12.2026: пометка в начале заголовка файла, владелец стирает её перед выпуском
 def _ttitle(fn):
     try:
-        return open(fn, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip()
+        return open(fn, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip().removeprefix(GURU_MARK)
     except OSError:
         return ''
 _title = open(path, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip()
+_gmark = _title.startswith(GURU_MARK)
+_title = _title.removeprefix(GURU_MARK)
 _me = os.path.abspath(path)
 _mynum = _num(path)
 # ТЕСТ-17 длинные заголовки (с 04.12.2026, решение владельца 03.12, бриф ТЕСТ-17_Длинные-заголовки_2026-12-03.md):
@@ -562,6 +565,9 @@ if _t21:
     print('ПРОВЕРИТЬ ТЕСТ-21: заголовок называет подлость и поступок героини, но не говорит, чем кончилось; героиня по имени')
 
 # ТЕСТ-29 «Темы Гуру» (с 22.12.2026): заголовок Гуру дословно; у пары обычный рассказ по ТЕСТ-26
+if _gmark or (_mynum and _mynum[0] in TEST29_GURU):
+    _gneed = bool(_mynum) and _mynum[0] in TEST29_GURU
+    check(_gmark == _gneed, 'Пометка «(Гуру)» в начале заголовка', 'есть' if _gmark else 'нет', 'нужна, первая строка файла «(Гуру) Заголовок»' if _gneed else 'не нужна, рассказ не по теме Гуру')
 if _mynum and _mynum[0] in TEST29_GURU:
     _g = TEST29_GURU[_mynum[0]]
     if _g:
