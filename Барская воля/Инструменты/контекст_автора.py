@@ -35,8 +35,11 @@ def main():
     # В архиве сюжетов несколько таблиц с одинаковыми номерами:
     # проверяем только главную, не таблицу приёмов и не чужие сюжеты.
     plots = table(read("Сюжеты_рассказов.md").split("\n## ", 1)[0])
-    topics = table(section(read("Темы_партия-02.md"), "Очередь"))
-    if not registry or not plots or not topics or any(len(c) != 17 for _, c in registry) or any(len(c) != 12 for _, c in topics):
+    # Действующая партия тем та, у которой номер в имени файла больше (с 22.12.2026; было: всегда партия 02).
+    # В партии 02 статус стоит в колонке заголовка (12 колонок), с партии 03 в последней колонке (13 колонок).
+    party = max(CHANNEL.glob("Темы_партия-*.md"), key=lambda p: int(re.search(r"(\d+)$", p.stem)[1]))
+    topics = table(section(read(party.name), "Очередь"))
+    if not registry or not plots or not topics or any(len(c) != 17 for _, c in registry) or any(len(c) not in (12, 13) for _, c in topics):
         raise ValueError("Неожиданный формат таблиц; сверить исходники вручную.")
     ids = {n for n, _ in registry}
     n = max(ids)
@@ -52,11 +55,13 @@ def main():
         if m and int(m[1]) > n:
             print("ПРОВЕРИТЬ: файл новее реестра:", p.name)
     print("Задания:", ", ".join(p.name for p in sorted(CHANNEL.glob("ЗАДАЧА_*.md"))) or "нет")
+    print("Партия тем:", party.name)
     for num, c in topics:
-        used = bool(re.search(r"\bнаписан\b", c[1], re.I))
+        status = c[12] if len(c) == 13 else c[1]
+        used = bool(re.search(r"\bнаписан[аы]?\b", status, re.I))
         if used != (num in ids):
             print(f"ПРОВЕРИТЬ: статус темы №{num} и реестр не совпадают")
-    unused = [(num,c) for num,c in topics if num not in ids]
+    unused = [(num,c) for num,c in topics if num not in ids and not re.search(r"отложен", c[-1] if len(c) == 13 else c[1], re.I)]
     print("Свободные темы по номерам реестра:", len(unused))
     for _, c in unused[:5]:
         print(" | ".join(c))
