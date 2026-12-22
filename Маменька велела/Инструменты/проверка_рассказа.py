@@ -33,7 +33,7 @@ P = FORMS[form]
 print(f'Форма: {form} ({P["name"]})' + ('; глава' if chapter else ''))
 t = open(path, encoding='utf-8').read()
 # Блок в конце (с 20.12.2026, решение владельца): всё после строки призыва («Читайте также», Макс и Телеграм) в счёт текста не идёт, его проверяет check_tail
-_mcall = re.search(r'(?m)^[ \t]*\**Спасибо, что дочитали[^\n]*$', t)
+_mcall = re.search(r'(?m)^[ \t]*\**(?:Спасибо, что дочитали|Чтобы получать уведомлени)[^\n]*$', t)
 t, _хвост = (t[:_mcall.end()], t[_mcall.end():]) if _mcall else (t, '')
 # Разделитель частей (с 06.11.2026): в файле пишется \*\*\*, чтобы при копировании из просмотра Markdown остались звёздочки
 _bare = sum(1 for l in t.split('\n') if l.strip() == '***')
@@ -43,7 +43,7 @@ t2 = re.sub(r'\*\*\[.*?\]\*\*', '', t)
 t2 = re.sub(r'```.*?```', '', t2, flags=re.S)
 t2 = re.sub(r'Подпись: Изображение создано ИИ', '', t2)
 lines = [l.strip() for l in t2.split('\n') if l.strip()]
-service = ('Спасибо, что дочитали', 'Продолжение истории ниже', 'Начало истории здесь')
+service = ('Спасибо, что дочитали', 'Чтобы получать уведомлени', '**Чтобы получать уведомлени', 'Продолжение истории ниже', 'Начало истории здесь')
 body = [l for l in lines[1:] if not l.lstrip('*').startswith(service)]
 paras = [l for l in body if l not in ('***', 'ЭПИЛОГ')]
 text = '\n'.join(paras)
@@ -169,7 +169,8 @@ first_chapter = chapter and '. Глава 2' not in t.split('\n')[0]
 if first_chapter:
     need.append('Продолжение истории ниже')
 else:
-    need.append('Спасибо, что дочитали. Если история тронула, поставьте лайк и подпишитесь на канал.')
+    if 'Чтобы получать уведомлени' not in t:  # с 22.12.2026 вместо призыва подпись про MAX и Телеграм, её проверяет check_tail
+        need.append('Спасибо, что дочитали. Если история тронула, поставьте лайк и подпишитесь на канал.')
 plain = t.replace('**', '')
 miss = [x[:40] for x in need if x not in plain]
 check(not miss, 'Обязательные строки', 'все на месте' if not miss else miss, 'подписи к картинкам; строка призыва, а в главе 1 строка «Продолжение истории ниже»')
@@ -493,7 +494,7 @@ for _l in _split_tail(open(path, encoding='utf-8').read())[0].replace(r'\*\*\*',
     if _inb or not _l.strip():
         continue
     _sl.append(_l.strip())
-_sb = [x for x in _sl[1:] if not x.startswith(('**[', 'Подпись:', 'Спасибо, что дочитали', 'Продолжение истории', 'Начало истории', 'А рецепт', 'Это первая'))]
+_sb = [x for x in _sl[1:] if not x.startswith(('**[', 'Подпись:', 'Спасибо, что дочитали', 'Чтобы получать уведомлени', '**Чтобы получать уведомлени', 'Продолжение истории', 'Начало истории', 'А рецепт', 'Это первая'))]
 _stot = sum(len(x) for x in _sb if x != '***')
 _sk = sum(1 for x in _sb if x == '***')
 _scap = 1 if _stot < 12000 else 2 if _stot < 15000 else 3 if _stot < 25000 else 4

@@ -9,13 +9,13 @@ import re, sys
 
 t = open(sys.argv[1], encoding='utf-8').read()
 # Блок в конце (с 20.12.2026): «Читайте также», Макс и Телеграм после строки призыва не считаются
-_m = re.search(r'(?m)^[ \t]*\**Спасибо, что дочитали[^\n]*$', t)
+_m = re.search(r'(?m)^[ \t]*\**(?:Спасибо, что дочитали|Чтобы получать уведомлени)[^\n]*$', t)
 t = t[:_m.end()] if _m else t
 t2 = re.sub(r'\*\*\[.*?\]\*\*', '', t)
 t2 = re.sub(r'```.*?```', '', t2, flags=re.S)
 t2 = re.sub(r'Подпись: Изображение создано ИИ', '', t2)
 lines = [l.strip() for l in t2.split('\n') if l.strip()]
-body = [l for l in lines[1:] if not l.startswith('Спасибо, что дочитали')]
+body = [l for l in lines[1:] if not l.startswith(('Спасибо, что дочитали', 'Чтобы получать уведомлени', '**Чтобы получать уведомлени'))]
 paras = [l for l in body if l not in ('***', r'\*\*\*', 'ЭПИЛОГ')]
 text = '\n'.join(paras)
 
