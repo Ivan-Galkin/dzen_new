@@ -180,8 +180,11 @@ for r in runs: print('    ', r)
 dash = [p[:80] for p in paras if not p.startswith('—') and '—' in p]
 check(not dash, 'Тире в авторском тексте', 'нет' if not dash else len(dash), 'только в репликах')
 for d in dash: print('    ', d)
-digits = re.findall(r'\d+', text)
+from строки_времени import проверить as _stroki_god, строка_времени as _stroka_god  # с 23.12.2026: год цифрами в строках места и времени
+digits = re.findall(r'\d+', '\n'.join(p for p in paras if not _stroka_god(p)))
 check(not digits, 'Цифры в тексте', 'нет' if not digits else digits, 'числа словами, цифры только в документах')
+_god, _god_bad = _stroki_god(path, paras)
+if _god: check(not _god_bad, 'Год в строках места и времени', 'цифрами или старый рассказ' if not _god_bad else '; '.join(_god_bad), 'четырьмя цифрами: «*Охта, сентябрь 1967 года*»')
 check('"' not in text, 'Прямые кавычки', 'нет' if '"' not in text else 'есть', 'только «ёлочки»')
 
 stamps = ['однако', 'является', 'данный', 'стоит отметить', 'ком в горле', 'время словно остановилось',
