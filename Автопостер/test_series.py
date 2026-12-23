@@ -74,6 +74,26 @@ class Covers(unittest.TestCase):
 
 
 class Recovery(unittest.TestCase):
+    def test_part_links_in_second_chapters(self):
+        cases = [
+            ("Маменька велела", 186, "Свеча погасла, и на кухне стало темно. Вера слышала, как в темноте"),
+            ("Барская воля", 119, "— Рассказывай по порядку, Кирюша, — попросила я. Шёл декабрь тысяча"),
+            ("Анастасия Лазурная", 118, "Архив районного суда помещался в подвале, за железной дверью. Архивариус"),
+        ]
+        for folder, number, opening in cases:
+            with self.subTest(folder=folder):
+                path = p.ROOT / folder / f"Рассказ-{number}-2_ГОТОВО-К-ВСТАВКЕ.md"
+                expected = path.read_text(encoding="utf-8-sig")
+                title = expected.splitlines()[0]
+                row = title + "\nНачало истории здесь: https://dzen.ru/a/first\n" + opening
+                raw, start = p.find_source(p.read_sources(folder), row, title)
+                self.assertEqual(raw, expected)
+                url = "https://dzen.ru/a/second"
+                for text in p.previews(raw, title, start, url).values():
+                    self.assertTrue(text.startswith(title + "\n\n" + opening[:30]))
+                    self.assertTrue(text.endswith(url))
+                    self.assertNotIn("вставить ссылку", text)
+
     def test_chapters(self):
         folder = "Маменька велела"
         sources = [(raw,start) for raw,start in p.read_sources(folder)
