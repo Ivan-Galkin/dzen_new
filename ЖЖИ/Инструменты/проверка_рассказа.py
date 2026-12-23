@@ -404,10 +404,13 @@ def _tnorm(s):
     return ' '.join(re.findall(r'[а-яa-z0-9]+', s.lower().replace('ё', 'е')))
 def _ttitle(fn):
     try:
-        return open(fn, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip()
+        return open(fn, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip().removeprefix('(Гуру) ')
     except OSError:
         return ''
+from заголовок_от_я import ПОМЕТКА as _GURU  # ТЕСТ-30: «(Гуру) » в начале заголовка файла, владелец стирает её до выпуска
 _title = open(path, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip()
+_gmark = _title.startswith(_GURU)
+_title = _title.removeprefix(_GURU)
 _me = os.path.abspath(path)
 _mynum = _num(path)
 # ТЕСТ-18 (с 04.12.2026): с рассказа TEST18_FROM нечётный номер получает заголовок ДГ (по Дзен.Гуру), чётный обычный.
@@ -487,6 +490,10 @@ if _t21:
     if not re.search(r',\s+(а|и|но)\s', _t21t):
         print('ПРОВЕРИТЬ ТЕСТ-21: в заголовке нет второй части после «, а» (кто из своих что сделал, а героиня по имени что сделала)')
     print('ПРОВЕРИТЬ ТЕСТ-21: заголовок называет подлость и поступок героини, но не говорит, чем кончилось; героиня в третьем лице по имени')
+
+# ТЕСТ-30 «Темы Гуру» (ЖЖИ) и ТЕСТ-31 «Заголовок от «я»» (с 23.12.2026, решение владельца): общий модуль Инструменты_общие/заголовок_от_я.py
+from заголовок_от_я import проверить as _zag_ya
+_zag_ya('ЖЖИ', _mynum[0] if _mynum else None, _title, _gmark, face, check)
 
 # Роль в заголовке (с 07.11.2026, Л10): «Падчерица пасечника» значит, что пасечник ей отчим. Повод: «Маменька», 81; «Свои», 66
 _role = re.search(r'(?<![а-яё])(падчериц[аеуы]|пасын(?:ок|ка|ку)|мачех[аеиу]|отчим[ауе]?)\s+([а-яё]+)', _title.lower())
