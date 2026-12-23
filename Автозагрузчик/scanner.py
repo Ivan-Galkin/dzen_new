@@ -40,6 +40,17 @@ def scan(root, channel):
                 continue
             if status.casefold() != "готово":
                 break
+            # Several chapters may share one queue position. Only accept
+            # consecutive parts listed explicitly under that same number.
+            if number >= 45 and "," in file:
+                parts = [part.strip() for part in file.split(",")]
+                for index, part in enumerate(parts, 1):
+                    stem = f"Рассказ-{number:02d}-{index}"
+                    if part not in (stem + ".md", stem + "_ГОТОВО-К-ВСТАВКЕ.md"):
+                        raise ValueError(f"Неизвестный файл публикации {n}, глава {index}")
+                    items.append(Item(f"{number}-{index}", kind.split()[0],
+                                      base / part, title, recorded=bool(out)))
+                continue
             legacy_name = number <= 44 and re.fullmatch(r"(Рассказ|Рецепт|Кухни)-\d+(?:_ГОТОВО-К-ВСТАВКЕ)?\.md", file)
             unified_name = number >= 45 and file in (
                 f"Рассказ-{number:02d}.md", f"Рассказ-{number:02d}_ГОТОВО-К-ВСТАВКЕ.md")
