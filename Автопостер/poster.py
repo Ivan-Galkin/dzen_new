@@ -287,12 +287,12 @@ def max_caption(text):
     title, sep, rest = text.partition("\n\n")
     head = "<b>" + escape(title, quote=False) + "</b>" + sep
     result = head + escape(rest, quote=False)
-    if len(result.encode("utf-16-le")) <= 4096 * 2:
+    if len(result.encode("utf-16-le")) <= 4000 * 2:
         return result
     # При большом числе HTML-символов сокращаем только отрывок.
     excerpt, divider, footer = rest.rpartition("\n\n")
     tail = "…" + divider + escape(footer, quote=False)
-    budget = 4096 * 2 - len((head + tail).encode("utf-16-le"))
+    budget = 4000 * 2 - len((head + tail).encode("utf-16-le"))
     if budget < 2 or not divider:
         raise BeforePost("Слишком длинный заголовок или ссылка MAX")
     parts = []
@@ -425,14 +425,20 @@ def connect(api, platform, *, test=False, credentials=None, destination=None):
             raise BeforePost("Ошибка обложки — " + error(exc)) from None
         print("MAX — обложка загружена, отправляю пост")
         time.sleep(3)
+        route = f"/messages?chat_id={cid}"
+        attachments = [{"type": "image", "payload": {"token": image}}]
         try:
-            result = mx(f"/messages?chat_id={cid}", method="POST", data={
-                "text": max_caption(text), "format": "html", "attachments": [{"type": "image", "payload": {"token": image}}]})
+            result = mx(route, method="POST", data={
+                "text": max_caption(text), "format": "html", "attachments": attachments})
         except Rejected as exc:
             if str(exc).startswith("HTTP 403 "):
                 denied = True
                 print("MAX — отказ именно при отправке поста /messages. Проверьте право писать посты.")
-            raise
+            if (str(exc) != "HTTP 400 от platform-api2.max.ru — proto.payload"
+                    or len(text.encode("utf-16-le")) > 8000):
+                raise
+            print("MAX отклонил разметку. Одна попытка без выделения заголовка.")
+            result = mx(route, method="POST", data={"text": text, "attachments": attachments})
         return result["message"]["body"]["mid"]
     return send
 
@@ -652,7 +658,7 @@ def main():
         return
     if not test and sys.argv[1:] != ["plan"]:
         raise Problem("Выберите test или plan")
-    print("Автопостер 20.12.1")
+    print("Автопостер 23.12.1")
     if not test:
         from series import prepare
         prepare()
