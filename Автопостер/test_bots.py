@@ -53,8 +53,42 @@ class Bots(unittest.TestCase):
     def test_max_long_caption(self):
         footer = "\n\nДочитать рассказ в Дзене → https://dzen.ru/a/abc"
         post = p.max_caption("Название\n\n" + "&" * 3900 + footer)
-        self.assertLessEqual(len(post.encode("utf-16-le")), 8192)
+        self.assertLessEqual(len(post.encode("utf-16-le")), 8000)
         self.assertTrue(post.endswith("&amp;…" + footer))
+
+    def test_max_at_limit(self):
+        footer = "\n\nДочитать рассказ в Дзене → https://dzen.ru/a/abc"
+        text = "Заголовок\n\n".ljust(4000 - len(footer), "я") + footer
+        post = p.max_caption(text)
+        self.assertEqual(len(post), 4000)
+        self.assertTrue(post.startswith("<b>Заголовок</b>\n\n"))
+        self.assertTrue(post.endswith("…" + footer))
+
+    def test_max_rejection(self):
+        for status in (400, 503):
+            api = Mock()
+            failure = p.HTTPError(p.MAX + "/messages", status, "", {},
+                                  response({"code": "proto.payload"}))
+            api.open.side_effect = [
+                response({"updates": [{"update_type": "bot_added", "chat_id": -5}]}),
+                response({"type": "channel", "link": p.CHANNEL["max"]}),
+                response({"permissions": ["write"]}),
+                response({"url": "https://iu.oneme.ru/uploadImage"}),
+                response({"photos": {"1": {"token": "image"}}}),
+                failure, response({"message": {"body": {"mid": "ok"}}})]
+            with tempfile.TemporaryDirectory() as tmp, patch.object(p, "DATA", p.Path(tmp)), patch.object(
+                    p, "secret", return_value=("fake", {})), patch.object(p.time, "sleep"):
+                send = p.connect(api, "max")
+                if status == 503:
+                    with self.assertRaises(p.Rejected):
+                        send("тест", {"buffer": b"photo"})
+                    self.assertEqual(api.open.call_count, 6)
+                    continue
+                self.assertEqual(send("тест", {"buffer": b"photo"}), "ok")
+                payload = json.loads(api.open.call_args.args[0].data)
+                self.assertNotIn("format", payload)
+                self.assertEqual(payload["text"], "тест")
+                self.assertEqual(payload["attachments"][0]["payload"]["token"], "image")
 
     def test_network(self):
         api = Mock()
