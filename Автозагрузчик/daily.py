@@ -52,7 +52,7 @@ def run_channel(root, state, journal, channel, context, lines):
             continue
         # No automatic revisit of old Aigul editors. Keep their actual journal
         # state intact, including unresolved attempts before the 17 Dec run.
-        if "resume_from" in channel and int(item.number) < channel["resume_from"] and status in ("pending", "draft_review"):
+        if "resume_from" in channel and int(item.number.partition("-")[0]) < channel["resume_from"] and status in ("pending", "draft_review"):
             counts["ранее на проверке"] += 1
             lines.append(f"№ {item.number}: старая запись {status}, адрес не открывался")
             continue
@@ -151,7 +151,7 @@ def run_channel(root, state, journal, channel, context, lines):
 
 
 def upload(root, channels, state, journal, revision):
-    print("Автозагрузчик 17.12.1", flush=True)
+    print("Автозагрузчик 24.12.1", flush=True)
     report = [f"Снимок {revision}"]
     failed = False
     with sync_playwright() as pw, ExitStack() as stack:
