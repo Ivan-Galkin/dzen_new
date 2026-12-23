@@ -56,7 +56,7 @@ def diagnose(root, channels, state, journal, revision):
                 if item.recorded or row["status"] in ("matched", "verified"):
                     status, reason = "дубли", "отметка реестра или журнала"
                 elif (row["status"] == "pending" and "resume_from" in channel
-                      and int(item.number) < channel["resume_from"]):
+                      and int(item.number.partition("-")[0]) < channel["resume_from"]):
                     status, reason = "проверить", "старый незавершённый черновик, автоматически не открывается"
                 elif row["status"] == "draft_review":
                     status, reason = "проверить", row["error"] or "существующий черновик"
