@@ -128,6 +128,25 @@ class RepositoryFormats(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Неизвестный файл публикации 45"):
                 scan(root, channel)
 
+    def test_queue_chapters_keep_order_and_separate_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            queue = root / "ВЫКЛАДКА.md"
+            channel = {"folder": ".", "source": "queue"}
+            rows = [f"| {n} | рассказ | готово | | Тема | Рассказ-{n:02d}.md |"
+                    for n in range(1, 99)]
+            parts = "Рассказ-97-1_ГОТОВО-К-ВСТАВКЕ.md, Рассказ-97-2_ГОТОВО-К-ВСТАВКЕ.md"
+            rows[96] = rows[96].replace("Рассказ-97.md", parts)
+            data = "\n".join(rows)
+            queue.write_text(data, encoding="utf-8")
+            items = scan(root, channel)
+            self.assertEqual([i.number for i in items[-4:]], ["96", "97-1", "97-2", "98"])
+            self.assertEqual([i.path.name for i in items[-3:-1]], parts.split(", "))
+            for wrong in ("97-1", "97-3", "98-2", "../97-2"):
+                queue.write_text(data.replace("97-2", wrong), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "публикации 97"):
+                    scan(root, channel)
+
     def test_channels_from_actual_repository(self):
         module = Path(__file__).resolve().parents[1]
         root = Path(os.environ.get("DZEN_TEST_SOURCE", module.parent))
