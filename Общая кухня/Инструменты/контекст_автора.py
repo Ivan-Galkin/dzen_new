@@ -33,7 +33,11 @@ def main():
         print("Полная сверка сюжетов: все строки и список запретов.")
         print(plots_path.read_text(encoding="utf-8-sig"))
         return
-    print(f"Последний номер: {n}; следующий: {n+1}")
+    # Рассказ вне очереди (ТЕСТ-33) не должен прятать ненаписанные номера перед ним.
+    missing = [k for k in range(n - 15, n) if k not in ids]
+    print(f"Последний номер: {n}; следующий: {missing[0] if missing else n+1}")
+    if missing:
+        print("Пропущены, писать первыми:", ", ".join(map(str, missing)))
     problems = []
     for label, records in (("реестр", registry), ("сюжеты", plots)):
         for num, count in collections.Counter(x[0] for x in records).items():
