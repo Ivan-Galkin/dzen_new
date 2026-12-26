@@ -39,7 +39,7 @@ def finish(journal, studio, cid, item, article, url, resume):
 def run_channel(root, state, journal, channel, context, lines):
     cid = channel["id"]
     counts = Counter()
-    items = scan(root, channel)
+    items = scan(root, channel, warnings=lines)
     old = remember_queue(journal.db, cid, items)
     if "first_number" in channel:
         old = {n for n in old if int(n.split("-")[0]) < channel["first_number"]}

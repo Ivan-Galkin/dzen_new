@@ -43,7 +43,7 @@ def diagnose(root, channels, state, journal, revision):
         lines, counts = [], Counter()
         cid = channel["id"]
         try:
-            items = scan(root, channel)
+            items = scan(root, channel, warnings=lines)
         except (OSError, UnicodeError, ValueError) as exc:
             items = []
             counts["ошибки"] += 1

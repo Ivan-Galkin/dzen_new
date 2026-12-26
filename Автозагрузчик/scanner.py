@@ -20,7 +20,7 @@ def rows(path):
             yield cells
 
 
-def scan(root, channel):
+def scan(root, channel, *, warnings=None):
     base = root / channel["folder"]
     if not base.is_dir():
         raise ValueError(f"Отсутствует папка {base.name}")
@@ -28,18 +28,20 @@ def scan(root, channel):
     items = []
     if source == "queue":
         previous = 0
-        for cells in rows(base / "ВЫКЛАДКА.md"):
+        # A future story may be listed before earlier releases.
+        queue = rows(base / "ВЫКЛАДКА.md")
+        for cells in sorted(queue, key=lambda row: int(row[0])):
             n, kind, status, out, title, file = cells
             number = int(n)
-            if number != previous + 1:
-                raise ValueError("Нарушена сквозная нумерация очереди")
+            if number <= previous:
+                raise ValueError(f"Повтор или неверный номер публикации {n}")
+            if number > previous + 1 and warnings is not None:
+                first, last = previous + 1, number - 1
+                missing = str(first) if first == last else f"{first}–{last}"
+                warnings.append(f"В ВЫКЛАДКА.md отсутствуют № {missing}. Очередь продолжена с № {number}.")
             previous = number
-            if status.casefold() == "резерв снят" and file == "(не написано)":
-                continue
-            if status.casefold() == "резерв снят":
-                continue
             if status.casefold() != "готово":
-                break
+                continue
             # Several chapters may share one queue position. Only accept
             # consecutive parts listed explicitly under that same number.
             if number >= 45 and "," in file:

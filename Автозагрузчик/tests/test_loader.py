@@ -119,13 +119,34 @@ class RepositoryFormats(unittest.TestCase):
             channel = {"folder": ".", "source": "queue"}
             queue.write_text("\n".join(legacy + future), encoding="utf-8")
             items = scan(root, channel)
-            self.assertEqual([x.number for x in items[-4:]], ["43", "44", "45", "46"])
-            self.assertEqual(items[-2].path.name, "Рассказ-45.md")
-            self.assertEqual([x.kind for x in items[-2:]], ["рецепт", "кухни"])
+            self.assertEqual([x.number for x in items[-5:]], ["43", "44", "45", "46", "48"])
+            self.assertEqual(items[-3].path.name, "Рассказ-45.md")
+            self.assertEqual([x.kind for x in items[-3:]], ["рецепт", "кухни", "рассказ"])
 
             future[0] = future[0].replace("Рассказ-45.md", "Рассказ-46.md")
             queue.write_text("\n".join(legacy + future), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Неизвестный файл публикации 45"):
+                scan(root, channel)
+
+    def test_aigul_queue_gap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            channel = dict(id="aigul", folder=".", source="queue")
+            queue = root / "ВЫКЛАДКА.md"
+            def write(numbers):
+                queue.write_text("\n".join(
+                    f"| {n} | рассказ | готово | | Текст | Рассказ-{n:02d}.md |"
+                    for n in numbers), encoding="utf-8")
+
+            write([*range(1, 119), 125, 126])
+            warnings = []
+            items = scan(root, channel, warnings=warnings)
+            self.assertEqual([i.number for i in items[-3:]], ["118", "125", "126"])
+            self.assertIn("119–124", warnings[0])
+            write([1, 150, 121])
+            self.assertEqual([i.number for i in scan(root, channel)], ["1", "121", "150"])
+            write([1, 150, 121, 150])
+            with self.assertRaises(ValueError):
                 scan(root, channel)
 
     def test_queue_chapters_keep_order_and_separate_ids(self):
