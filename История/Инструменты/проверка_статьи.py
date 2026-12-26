@@ -36,6 +36,11 @@ def check(ok, label, value, norm):
     if not ok:
         problems.append(label)
 
+# Грамотность (с 26.12.2026, решение владельца): частые ошибки и слова не из словаря
+from pathlib import Path as _Path
+sys.path.insert(0, str(_Path(__file__).resolve().parents[1].parent / 'Инструменты_общие'))
+from грамотность import проверить as _gramotnost
+_gramotnost(check, t)
 check(6000 <= len(text) <= 8000, 'Знаков', len(text), '6000–8000')
 check(30 <= len(body) <= 40, 'Абзацев', len(body), '30–40')
 dia = sum(1 for p in body if p.startswith('—') or '— ' in p[:3])

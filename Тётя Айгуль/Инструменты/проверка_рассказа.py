@@ -79,6 +79,9 @@ from pathlib import Path as _RiskPath
 sys.path.insert(0, str(_RiskPath(__file__).resolve().parents[2] / 'Инструменты_общие'))
 from проверка_редакционных_рисков import apply as _apply_editorial_risks, cover_and_call as _cover_and_call, check_tail as _check_tail, split_tail as _split_tail
 _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', text)
+# Грамотность (с 26.12.2026, решение владельца): частые ошибки и слова не из словаря
+from грамотность import проверить as _gramotnost
+_gramotnost(check, t)
 # Начало с реплики не чаще одного рассказа из трёх (с 10.12.2026, решение владельца; с рассказа 70)
 from начало_рассказа import проверить as _nachalo
 if not chapter:
