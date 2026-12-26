@@ -72,6 +72,7 @@ from проверка_редакционных_рисков import apply as _app
 _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', text)
 # Грамотность (с 26.12.2026, решение владельца): частые ошибки и слова не из словаря
 from грамотность import проверить as _gramotnost
+from пометка_байка import снять as _bez_baiki, проверить as _baika  # «(Байка) » в заголовке файла, владелец стирает её до выпуска
 _gramotnost(check, t)
 
 n = len(text)
@@ -439,10 +440,11 @@ def _tnorm(s):
 GURU_MARK = '(Гуру) '  # ТЕСТ-29, решение владельца 22.12.2026: пометка в начале заголовка файла, владелец стирает её перед выпуском
 def _ttitle(fn):
     try:
-        return open(fn, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip().removeprefix(GURU_MARK)
+        return _bez_baiki(open(fn, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip()).removeprefix(GURU_MARK)
     except OSError:
         return ''
-_title = open(path, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip()
+_title = _bez_baiki(open(path, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip())
+_baika(check, path)
 _gmark = _title.startswith(GURU_MARK)
 _title = _title.removeprefix(GURU_MARK)
 _me = os.path.abspath(path)

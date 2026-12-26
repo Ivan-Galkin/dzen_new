@@ -72,6 +72,7 @@ from проверка_редакционных_рисков import apply as _app
 _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', text)
 # Грамотность (с 26.12.2026, решение владельца): частые ошибки и слова не из словаря
 from грамотность import проверить as _gramotnost
+from пометка_байка import снять as _bez_baiki, проверить as _baika  # «(Байка) » в заголовке файла, владелец стирает её до выпуска
 _gramotnost(check, t)
 # Начало с реплики не чаще одного рассказа из трёх (с 10.12.2026, решение владельца; с рассказа 91)
 from начало_рассказа import проверить as _nachalo
@@ -392,10 +393,11 @@ def _tnorm(s):
     return ' '.join(re.findall(r'[а-яa-z0-9]+', s.lower().replace('ё', 'е')))
 def _ttitle(fn):
     try:
-        return open(fn, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip()
+        return _bez_baiki(open(fn, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip())
     except OSError:
         return ''
-_title = open(path, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip()
+_title = _bez_baiki(open(path, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip())
+_baika(check, path)
 _me = os.path.abspath(path)
 _mynum = _num(path)
 # ТЕСТ-17 длинные заголовки (с 04.12.2026, решение владельца 03.12, бриф ТЕСТ-17_Длинные-заголовки_2026-12-03.md):

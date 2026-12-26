@@ -79,6 +79,7 @@ from проверка_редакционных_рисков import apply as _app
 _editorial_manual = _apply_editorial_risks(check, lines[0] if lines else '', text)
 # Грамотность (с 26.12.2026, решение владельца): частые ошибки и слова не из словаря
 from грамотность import проверить as _gramotnost
+from пометка_байка import снять as _bez_baiki, проверить as _baika  # «(Байка) » в заголовке файла, владелец стирает её до выпуска
 _gramotnost(check, t)
 # Начало с реплики не чаще одного рассказа из трёх (с 10.12.2026, решение владельца; в ЖЖИ с рассказа 01)
 from начало_рассказа import проверить as _nachalo
@@ -405,11 +406,12 @@ def _tnorm(s):
     return ' '.join(re.findall(r'[а-яa-z0-9]+', s.lower().replace('ё', 'е')))
 def _ttitle(fn):
     try:
-        return open(fn, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip().removeprefix('(Гуру) ')
+        return _bez_baiki(open(fn, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip()).removeprefix('(Гуру) ')
     except OSError:
         return ''
 from заголовок_от_я import ПОМЕТКА as _GURU  # ТЕСТ-30: «(Гуру) » в начале заголовка файла, владелец стирает её до выпуска
-_title = open(path, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip()
+_title = _bez_baiki(open(path, encoding='utf-8').readline().replace('**', '').strip().lstrip('#').strip())
+_baika(check, path)
 _gmark = _title.startswith(_GURU)
 _title = _title.removeprefix(_GURU)
 _me = os.path.abspath(path)
