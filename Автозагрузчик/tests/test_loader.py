@@ -168,6 +168,23 @@ class RepositoryFormats(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "публикации 97"):
                     scan(root, channel)
 
+    def test_old_style_added_to_existing_config(self):
+        from unittest.mock import patch
+        from main import main
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            config = state / "config.json"
+            config.write_text('{"channels": []}', encoding="utf-8")
+            for _ in range(2):
+                with patch("sys.argv", ["main.py", "check", "--state", directory, "--snapshot", directory]), patch("main.diagnose", return_value=0) as check:
+                    self.assertEqual(main(), 0)
+                channels = check.call_args.args[1]
+                channel, = [c for c in channels if c["id"] == "stariy_stil"]
+                self.assertEqual(channel["studio_url"], "https://dzen.ru/profile/editor/stariy_stil")
+                self.assertEqual(channel["source"], "stories")
+                self.assertEqual(channel["first_number"], 4)
+                config.write_text(json.dumps({"channels": channels}), encoding="utf-8")
+
     def test_channels_from_actual_repository(self):
         module = Path(__file__).resolve().parents[1]
         root = Path(os.environ.get("DZEN_TEST_SOURCE", module.parent))

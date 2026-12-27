@@ -122,8 +122,11 @@ def main():
         channels = json.loads((config if config.exists() else MODULE / "config.example.json")
                               .read_text(encoding="utf-8-sig"))["channels"]
         defaults = json.loads((MODULE / "config.example.json").read_text(encoding="utf-8-sig"))
-        if not any(c["id"] == "zzi" or c["folder"] == "ЖЖИ" for c in channels):
-            channels.append(next(c for c in defaults["channels"] if c["id"] == "zzi"))
+        for default in defaults["channels"]:
+            if default["id"] not in {"zzi", "stariy_stil"}:
+                continue
+            if not any(c["id"] == default["id"] or c["folder"] == default["folder"] for c in channels):
+                channels.append(default.copy())
         urls = {c["id"]: c["studio_url"] for c in defaults["channels"] if c.get("studio_url")}
         for channel in channels:
             if channel["id"] in urls:

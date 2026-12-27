@@ -17,6 +17,7 @@ MSK = timezone(timedelta(hours=3))
 DAY = timedelta(days=1)
 REFRESH_DAYS = 5
 START = date(2026, 12, 10)
+OLD_STYLE = "По старому стилю"
 CHANNELS = {
     "Барская воля": "6ae66f59e7c94415a6b7bed0",
     "Свои и чужие": "6abaedf23d86857e41a5326c",
@@ -25,6 +26,7 @@ CHANNELS = {
     "Лазурная": "6aed19b0b53ae82b53421f61",
     "Тётя Айгуль": "6af1167cf77a4312d1c11381",
     "ЖЖИ": "6ada8d1aa71ae9124777eede",
+    OLD_STYLE: "6b31224b28e5e74ab153053a",
 }
 NAMES = {
     "Лазурная": "Анастасия Лазурная | Писатель души",
@@ -35,6 +37,7 @@ NAMES = {
 
 
 HISTORY = {
+    OLD_STYLE: date(2026,12,23),
     "Барская воля": date(2026,11,2), "Свои и чужие": date(2026,9,29),
     "Общая кухня": date(2026,10,26), "Маменька велела": date(2026,10,26),
     "Лазурная": date(2026,11,7), "Тётя Айгуль": date(2026,11,12),
@@ -180,6 +183,8 @@ def plan(folder, today, files, subscribers=False, history=False):
     day = today - DAY
     refresh_from = today - REFRESH_DAYS * DAY
     start = HISTORY[folder] if history else min(START, refresh_from)
+    if folder == OLD_STYLE:
+        start = max(start, HISTORY[folder])
     while day >= start:
         key = (folder,day,"subs") if subscribers else (folder,day)
         if key not in files or (not history and day >= refresh_from):

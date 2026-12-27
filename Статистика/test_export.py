@@ -105,11 +105,23 @@ class Reports(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.verify_filter(page,filtered,True)
 
+    def test_old_style(self):
+        folder = "По старому стилю"
+        first = s.date(2026,12,23)
+        for subs, history in [(False, False), (True, False), (True, True)]:
+            self.assertEqual(list(s.plan(folder,first+s.DAY,{},subs,history)), [first])
+            url = s.report_url(folder, first, subs)
+            self.assertIn("/editor/id/6b31224b28e5e74ab153053a/publications-stat?", url)
+            self.assertEqual("subscribersOnly=true" in url, subs)
+
     def test_backfill(self):
         today=s.date(2026,12,19)
         self.assertEqual(sum(len(list(s.plan(f,today,{},True,True))) for f in s.CHANNELS),327)
         for f in s.CHANNELS:
             days=list(s.plan(f,today,{},True,True))
+            if today <= s.HISTORY[f]:
+                self.assertEqual(days, [])
+                continue
             self.assertEqual(days[-1],s.HISTORY[f])
             self.assertEqual(days[0],today-s.DAY)
             files={(f,d,"subs"):("x","y") for d in days}

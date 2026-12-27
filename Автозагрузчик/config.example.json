@@ -73,6 +73,16 @@
       "profile": "main",
       "studio_url": "https://dzen.ru/profile/editor/zzi_stories",
       "first_number": 6
+    },
+    {
+      "id": "stariy_stil",
+      "folder": "По старому стилю",
+      "name": "По старому стилю",
+      "source": "stories",
+      "profile": "main",
+      "studio_url": "https://dzen.ru/profile/editor/stariy_stil",
+      "editor_channel_id": "6b31224b28e5e74ab153053a",
+      "first_number": 4
     }
   ]
 }
