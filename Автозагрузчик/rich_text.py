@@ -47,11 +47,34 @@ SIGNATURE = r"""(field, html) => {
 
 
 def expected_signature(body, article):
-    return body.evaluate(SIGNATURE, article.html())
+    # Markdown emits a formatting newline after BR. It is not a second line break.
+    return body.evaluate(SIGNATURE, article.html().replace("<br />\n", "<br />"))
 
 
 def content_matches(body, expected):
     return body.evaluate(SIGNATURE, None) == expected
+
+
+def difference(body, expected):
+    actual = body.evaluate(SIGNATURE, None)
+    def text(block):
+        return "".join(run[0] for run in block[1])
+    if not actual or not any(text(b).strip() for b in actual):
+        return "Поле текста пусто"
+    if actual == expected:
+        return ""
+    same = [text(b) for b in expected] == [text(b) for b in actual]
+    if same:
+        links = lambda blocks: [style.split("href=", 1)[1].split("|")[0]
+                                for _, runs in blocks for _, style in runs if "href=" in style]
+        reason = "ссылки" if links(expected) != links(actual) else "оформление"
+        index = next(i for i, pair in enumerate(zip(expected, actual), 1) if pair[0] != pair[1])
+        return f"Текст совпал. Различаются {reason}, первое расхождение в блоке {index}"
+    left, right = ("\n".join(text(b) for b in blocks) for blocks in (expected, actual))
+    if left.split() == right.split():
+        return "Слова совпали, различаются пробелы или переносы строк"
+    index = next((i for i, (a, b) in enumerate(zip(left, right)) if a != b), min(len(left), len(right)))
+    return f"Различается текст с позиции {index+1}. В исходнике {len(left)} знаков, в редакторе {len(right)}"
 
 
 def title_state(title, wanted):
@@ -100,7 +123,10 @@ def paste_body(page, url, name, article, expected, accepted):
                     return
                 page.wait_for_timeout(200)
         if not empty_body(body):
-            raise DraftContentMismatch("Редактор изменил текст или форматирование. Черновик оставлен на проверку.")
+            reason = difference(body, expected)
+            if not reason:
+                return
+            raise DraftContentMismatch(reason + ". Черновик оставлен на проверку.")
     raise ValueError("Поле текста осталось пустым. Следующий запуск проверит этот же черновик.")
 
 

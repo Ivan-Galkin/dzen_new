@@ -32,6 +32,7 @@ class Studio:
         self.editor_id = channel.get("editor_channel_id")
         self.state = state
 
+        self.assist = channel.get("id") == "stariy_stil"
         self.list_urls = [self.list_url]
         if self.editor_id and re.fullmatch(r"[a-f0-9]{24}", self.editor_id):
             by_id = f"https://dzen.ru/profile/editor/id/{self.editor_id}/publications"
@@ -57,8 +58,22 @@ class Studio:
             if self.on_list() and (response is None or response.ok):
                 break
             actual = urlsplit(self.page.url)
-            if actual.hostname != "dzen.ru" or not actual.path.startswith("/profile/editor/"):
+            if actual.hostname != "dzen.ru" or actual.path.startswith(("/auth", "/login", "/captcha")):
                 break
+        if self.assist and (not self.on_list() or (response is not None and not response.ok)):
+            self.page.bring_to_front()
+            self.page.goto("https://dzen.ru/profile/editor", wait_until="domcontentloaded", timeout=60000)
+            input(f"В этом браузере выберите «{self.name}», откройте «Публикации» и нажмите Enter в консоли. "
+                  "Не создавайте статью вручную. ")
+            self.page.wait_for_timeout(500)
+            if not self.on_list():
+                for tab in reversed(self.context.pages):
+                    if not tab.is_closed() and tab.url.split("?")[0].rstrip("/") in self.list_urls:
+                        self.page = tab
+                        break
+            self.page.bring_to_front()
+            self.require_list()
+            return
         if self.on_list() and response is not None and not response.ok:
             raise ValueError(f"Студия не открыла список публикаций (HTTP {response.status})")
         self.require_list()

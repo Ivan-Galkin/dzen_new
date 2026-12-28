@@ -32,7 +32,16 @@ class Routes(unittest.TestCase):
         self.studio.listing()
         self.assertEqual(self.page.goto.call_count, 2)
 
-    def test_wrong_channel_and_login(self):
+    @patch("studio.expect")
+    def test_assisted_selection(self, expect):
+        self.page.url = "https://dzen.ru/"
+        with patch("builtins.input", side_effect=lambda prompt: setattr(self.page, "url", self.alias)):
+            self.studio.listing()
+        expect.return_value.to_be_visible.assert_called_once()
+
+    @patch("builtins.input", return_value="")
+    def test_wrong_channel_and_login(self, prompt):
+        self.studio.context.pages = []
         self.page.url = self.by_id.replace("6b31", "aaaa") + "?token=secret"
         with self.assertRaisesRegex(ValueError, "перенаправил") as error:
             self.studio.listing()
