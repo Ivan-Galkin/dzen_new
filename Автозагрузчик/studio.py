@@ -2,6 +2,7 @@
 import json
 import re
 import time
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect
 
@@ -31,13 +32,35 @@ class Studio:
         self.editor_id = channel.get("editor_channel_id")
         self.state = state
 
+        self.list_urls = [self.list_url]
+        if self.editor_id and re.fullmatch(r"[a-f0-9]{24}", self.editor_id):
+            by_id = f"https://dzen.ru/profile/editor/id/{self.editor_id}/publications"
+            if by_id != self.list_url:
+                self.list_urls.insert(0 if channel.get("id") == "stariy_stil" else 1, by_id)
+
+    def on_list(self):
+        return self.page.url.split("#")[0].split("?")[0].rstrip("/") in self.list_urls
+
     def require_list(self):
-        if self.page.url.split("?")[0].rstrip("/") != self.list_url:
-            raise ValueError("Дзен переключил канал или запросил вход")
+        if not self.on_list():
+            actual = urlsplit(self.page.url)
+            host = actual.hostname or "неизвестный сайт"
+            if host.startswith(("passport.", "sso.")) or actual.path.startswith(("/auth", "/login", "/captcha")):
+                raise ValueError(f"Запрошен вход или проверка на {host}. Проверьте профиль Студии.")
+            path = actual.path if host == "dzen.ru" and actual.path.startswith("/profile/editor/") else ""
+            raise ValueError(f"Не открылся список публикаций «{self.name}». Дзен перенаправил на {host}{path}")
         expect(self.page.get_by_text(channel_label(self.name)).filter(visible=True).first).to_be_visible(timeout=30000)
 
     def listing(self):
-        self.page.goto(self.list_url, wait_until="domcontentloaded", timeout=60000)
+        for url in self.list_urls:
+            response = self.page.goto(url, wait_until="domcontentloaded", timeout=60000)
+            if self.on_list() and (response is None or response.ok):
+                break
+            actual = urlsplit(self.page.url)
+            if actual.hostname != "dzen.ru" or not actual.path.startswith("/profile/editor/"):
+                break
+        if self.on_list() and response is not None and not response.ok:
+            raise ValueError(f"Студия не открыла список публикаций (HTTP {response.status})")
         self.require_list()
 
     def open_menu(self):
