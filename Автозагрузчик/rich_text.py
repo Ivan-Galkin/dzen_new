@@ -51,8 +51,37 @@ def expected_signature(body, article):
     return body.evaluate(SIGNATURE, article.html().replace("<br />\n", "<br />"))
 
 
+def normalized(blocks):
+    """Keep line boundaries, structural tags and marks on every non-space character."""
+    result = []
+    for path, runs in blocks:
+        if "PRE" in path or any("code" in style.split("|") for _, style in runs):
+            result.append((path, tuple(map(tuple, runs))))
+            continue
+        line = []
+        space = False
+        for text, style in runs:
+            for token in re.findall(r"\r\n?|\n|[^\S\r\n]+|\S+", text):
+                if token[0] in "\r\n":
+                    if line:
+                        result.append((path, tuple(line)))
+                    line = []
+                    space = False
+                elif token.isspace():
+                    space = True
+                else:
+                    if space and line:
+                        line.append((" ", ""))
+                    space = False
+                    line.append((token, style))
+        if line or path:
+            result.append((path, tuple(line)))
+    return result
+
+
 def content_matches(body, expected):
-    return body.evaluate(SIGNATURE, None) == expected
+    actual = body.evaluate(SIGNATURE, None)
+    return bool(expected) and (actual == expected or normalized(actual) == normalized(expected))
 
 
 def difference(body, expected):
@@ -61,18 +90,24 @@ def difference(body, expected):
         return "".join(run[0] for run in block[1])
     if not actual or not any(text(b).strip() for b in actual):
         return "Поле текста пусто"
+    expected, actual = normalized(expected), normalized(actual)
     if actual == expected:
         return ""
-    same = [text(b) for b in expected] == [text(b) for b in actual]
-    if same:
-        links = lambda blocks: [style.split("href=", 1)[1].split("|")[0]
-                                for _, runs in blocks for _, style in runs if "href=" in style]
-        reason = "ссылки" if links(expected) != links(actual) else "оформление"
-        index = next(i for i, pair in enumerate(zip(expected, actual), 1) if pair[0] != pair[1])
-        return f"Текст совпал. Различаются {reason}, первое расхождение в блоке {index}"
     left, right = ("\n".join(text(b) for b in blocks) for blocks in (expected, actual))
     if left.split() == right.split():
-        return "Слова совпали, различаются пробелы или переносы строк"
+        reasons = []
+        if [text(b) for b in expected] != [text(b) for b in actual]:
+            reasons.append(f"границы строк и абзацев ({len(expected)} и {len(actual)} блоков)")
+        def marks(blocks, links):
+            return [(ch, tuple(m for m in style.split("|") if m.startswith("href=") == links and m))
+                    for _, runs in blocks for value, style in runs for ch in value if not ch.isspace()]
+        if marks(expected, True) != marks(actual, True):
+            reasons.append("ссылки")
+        if marks(expected, False) != marks(actual, False) or [p for p,_ in expected if p] != [p for p,_ in actual if p]:
+            reasons.append("оформление")
+        index = next((i for i, pair in enumerate(zip(expected, actual), 1) if pair[0] != pair[1]),
+                     min(len(expected), len(actual)) + 1)
+        return f"Слова совпали. Отличаются {', '.join(reasons) or 'структура или оформление'}, первый блок с отличием № {index}"
     index = next((i for i, (a, b) in enumerate(zip(left, right)) if a != b), min(len(left), len(right)))
     return f"Различается текст с позиции {index+1}. В исходнике {len(left)} знаков, в редакторе {len(right)}"
 

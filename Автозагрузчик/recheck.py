@@ -69,7 +69,7 @@ def check(state, root, targets, journal, context, report):
             report.append(line)
             save(state/"recheck-report.txt", "\n".join(report))
         studio.page.close()
-    report.insert(0, f"Полное совпадение — {matched} из {sum(map(len, targets.values()))}. В Дзене ничего не изменено.")
+    report.insert(0, f"Совпали с учётом нормализации пробелов и пустых строк — {matched} из {sum(map(len, targets.values()))}. В Дзене ничего не изменено.")
     save(state/"recheck-report.txt", "\n".join(report))
     print(report[0])
 
